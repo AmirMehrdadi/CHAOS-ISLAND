@@ -76,7 +76,7 @@ test('jump, landing and final elimination feedback are detected and mute suppres
 });
 
 
-test('sudden death is telegraphed, reachable, and holds a stable central island', () => {
+test('sudden death is telegraphed and final-island tiles collapse one at a time', () => {
   assert.equal(SUDDEN_DEATH_START, 150);
   assert.ok(getSafeZoneRadius(150) > FINAL_ZONE_RADIUS);
   assert.equal(getSafeZoneRadius(180), FINAL_ZONE_RADIUS);
@@ -94,6 +94,7 @@ test('sudden death is telegraphed, reachable, and holds a stable central island'
   game.tick();
   const platform = game.tiles.filter(tile => Math.hypot(tile.x, tile.z) <= FINAL_PLATFORM_RADIUS);
   assert.equal(platform.length, 5, 'the center and four cardinal tiles form the final island');
+  assert.equal(game.finalIslandOrder[4], '0,0', 'the center is the final tile in the warning sequence');
   assert.equal(platform.filter(tile => tile.status === 'warning').length, 1, 'one outer tile warns at a time');
   assert.equal(platform.find(tile => tile.id === '0,0').status, 'solid', 'the center remains available while outer tiles fall');
   for (let i = 0; i < 82; i++) game.tick();
