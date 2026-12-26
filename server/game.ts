@@ -11,6 +11,7 @@ export type Tile = { id:string; x:number; z:number; status:'solid'|'warning'|'go
 export type Phase = 'lobby'|'countdown'|'playing'|'result';
 export class Game {
   players = new Map<string,Player>(); tiles:Tile[] = []; phase:Phase='lobby'; elapsed=0; countdown=0; zone=11; winner=''; resultReason=''; collapseClock=0;
+  finalIslandOrder:string[]=[]; finalIslandIndex=0; finalIslandNextWarning=180; finalIslandCollapseStarted=false;
   get suddenDeath(){return this.elapsed>=SUDDEN_DEATH_START;}
   isFinalPlatformTile(tile:Tile){return Math.hypot(tile.x,tile.z)<=FINAL_PLATFORM_RADIUS;}
   hazard: {kind:string; start:number; direction:number; targets:string[]} | null = null;
@@ -21,7 +22,7 @@ export class Game {
   constructor(private random = Math.random) { this.resetTiles(); }
   resetTiles() { this.tiles=[]; for(let x=-5;x<=5;x++) for(let z=-5;z<=5;z++) if(Math.hypot(x*2,z*2)<11) this.tiles.push({id:`${x},${z}`,x:x*2,z:z*2,status:'solid',deadline:0}); }
   add(id:string,name:string) { const used=new Set([...this.players.values()].map(p=>p.color)); const color=COLORS.find(c=>!used.has(c))!; const i=COLORS.indexOf(color); const p:Player={id,name,color,x:Math.cos(i*Math.PI/3)*3,y:0,z:Math.sin(i*Math.PI/3)*3,vy:0,angle:0,alive:true,connected:true,grounded:true,eliminatedAt:-1,input:{x:0,z:0,jump:false},ready:false}; this.players.set(id,p); return p; }
-  begin() { this.hazard=null;this.nextEvent=12;this.sweep=this.bridge=0; this.resetTiles(); this.elapsed=0; this.zone=11; this.winner=''; this.resultReason=''; this.collapseClock=0; let i=0; for(const p of this.players.values()) { p.x=Math.cos(i*Math.PI/3)*3;p.z=Math.sin(i*Math.PI/3)*3;p.y=0;p.vy=0;p.alive=true;p.grounded=true;p.eliminatedAt=-1;p.ready=false;p.input={x:0,z:0,jump:false};i++; } this.phase='countdown';this.countdown=5; }
+  begin() { this.hazard=null;this.nextEvent=12;this.sweep=this.bridge=0; this.resetTiles(); this.elapsed=0; this.zone=11; this.winner=''; this.resultReason=''; this.collapseClock=0; this.finalIslandOrder=[];this.finalIslandIndex=0;this.finalIslandNextWarning=180;this.finalIslandCollapseStarted=false; let i=0; for(const p of this.players.values()) { p.x=Math.cos(i*Math.PI/3)*3;p.z=Math.sin(i*Math.PI/3)*3;p.y=0;p.vy=0;p.alive=true;p.grounded=true;p.eliminatedAt=-1;p.ready=false;p.input={x:0,z:0,jump:false};i++; } this.phase='countdown';this.countdown=5; }
   input(id:string, raw:unknown) { const p=this.players.get(id); if(!p||!raw||typeof raw!=='object') return; const v=raw as Record<string,unknown>; if(typeof v.x!=='number'||typeof v.z!=='number'||!Number.isFinite(v.x)||!Number.isFinite(v.z)||typeof v.jump!=='boolean') return; let x=Math.max(-1,Math.min(1,v.x)), z=Math.max(-1,Math.min(1,v.z)); const n=Math.hypot(x,z); if(n>1){x/=n;z/=n} p.input={x,z,jump:p.input.jump||v.jump}; }
   get rotating(){return this.elapsed>24 && !this.hazard && this.nextEvent-this.elapsed>1}
   hazards() {
@@ -56,13 +57,30 @@ export class Game {
     }
     if(this.hazard && this.elapsed>=this.hazard.start+3) this.hazard=null;
   }
+  updateFinalIsland() {
+    if(this.elapsed<180)return;
+    if(!this.finalIslandCollapseStarted){
+      const outer=['-2,0','2,0','0,-2','0,2'];
+      for(let i=outer.length-1;i>0;i--){const j=Math.floor(this.random()*(i+1));[outer[i],outer[j]]=[outer[j],outer[i]];}
+      this.finalIslandOrder=[...outer,'0,0'];
+      this.finalIslandCollapseStarted=true;
+      this.finalIslandNextWarning=180;
+    }
+    if(this.finalIslandIndex<this.finalIslandOrder.length&&this.elapsed>=this.finalIslandNextWarning){
+      const tile=this.tiles.find(t=>t.id===this.finalIslandOrder[this.finalIslandIndex]);
+      if(tile&&tile.status==='solid')this.warn(tile,4,true);
+      this.finalIslandIndex++;
+      this.finalIslandNextWarning+=5;
+    }
+  }
   tick(dt=STEP) { if(this.phase==='countdown'){this.countdown-=dt;if(this.countdown<=0)this.phase='playing';return} if(this.phase!=='playing')return; const oldBridge=this.bridge; this.elapsed+=dt; this.zone=getSafeZoneRadius(this.elapsed);
     this.hazards();
+    this.updateFinalIsland();
     const gust=this.hazard?.kind==='wind'&&this.elapsed>=this.hazard.start ? this.hazard.direction*(1.4+this.elapsed/160) : 0;
     this.collapseClock-=dt; if(!this.hazard&&this.nextEvent-this.elapsed>5&&this.elapsed>15&&this.collapseClock<=0){const candidates=this.tiles.filter(t=>t.status==='solid'&&!this.isFinalPlatformTile(t)&&Math.hypot(t.x,t.z)>2.5);if(candidates.length){const t=candidates[Math.floor(this.random()*candidates.length)];this.warn(t,3);for(const n of this.tiles) if(n.status==='solid'&&!this.isFinalPlatformTile(n)&&Math.hypot(n.x-t.x,n.z-t.z)<2.1&&this.random()<.3)this.warn(n,4.5)}this.collapseClock=Math.max(1.5,5-this.elapsed/55)}
     for(const t of this.tiles) if(t.status==='warning'&&this.elapsed>=t.deadline)t.status='gone';
     for(const p of this.players.values()) {if(!p.alive)continue;// Only carry grounded riders over holes. Solid ground takes precedence.
-    const onDeck=Math.abs(p.x-oldBridge)<=1.45 && Math.abs(p.z)<=.65;
+    const onDeck=!this.finalIslandCollapseStarted&&Math.abs(p.x-oldBridge)<=1.45&&Math.abs(p.z)<=.65;
     if(p.grounded && onDeck && !this.tiles.some(t=>t.status!=='gone' && Math.abs(t.x-p.x)<=1 && Math.abs(t.z-p.z)<=1)){
       p.x+=this.bridge-oldBridge;
     }
@@ -76,9 +94,9 @@ export class Game {
       p.y=previous+p.vy*dt;
       p.grounded=false;
     }
-    const ground=(Math.abs(p.x-this.bridge)<1.45&&Math.abs(p.z)<.65||this.tiles.some(t=>t.status!=='gone'&&Math.abs(t.x-p.x)<=1&&Math.abs(t.z-p.z)<=1))&&Math.hypot(p.x,p.z)<=this.zone;if(ground&&previous>=0&&p.y<=0&&p.vy<=0){p.y=0;p.vy=0;p.grounded=true}else if(!ground)p.grounded=false;if(p.y< -4&&p.alive){p.alive=false;p.eliminatedAt=this.elapsed;} }
+    const ground=(!this.finalIslandCollapseStarted&&Math.abs(p.x-this.bridge)<1.45&&Math.abs(p.z)<.65||this.tiles.some(t=>t.status!=='gone'&&Math.abs(t.x-p.x)<=1&&Math.abs(t.z-p.z)<=1))&&Math.hypot(p.x,p.z)<=this.zone;if(ground&&previous>=0&&p.y<=0&&p.vy<=0){p.y=0;p.vy=0;p.grounded=true}else if(!ground)p.grounded=false;if(p.y< -4&&p.alive){p.alive=false;p.eliminatedAt=this.elapsed;} }
     const alive=[...this.players.values()].filter(p=>p.alive);if(alive.length===1){this.winner=alive[0].id;this.resultReason='last_survivor';this.phase='result'}else if(alive.length===0){this.winner='';this.resultReason='simultaneous_draw';this.phase='result'}else if(this.elapsed>=240){this.winner='';this.resultReason='timeout_draw';this.phase='result'}
   }
-  warn(t:Tile,seconds:number){if(this.isFinalPlatformTile(t))return;t.status='warning';t.deadline=this.elapsed+seconds}
-  snapshot(){return {rotating:this.rotating,suddenDeath:this.suddenDeath,hazard:this.hazard,sweep:this.sweep,bridge:this.bridge,phase:this.phase,elapsed:this.elapsed,countdown:this.countdown,zone:this.zone,winner:this.winner,resultReason:this.resultReason,players:[...this.players.values()],tiles:this.tiles};}
+  warn(t:Tile,seconds:number,finalCollapse=false){if(this.isFinalPlatformTile(t)&&!finalCollapse)return;t.status='warning';t.deadline=this.elapsed+seconds}
+  snapshot(){return {rotating:this.rotating,suddenDeath:this.suddenDeath,finalIslandCollapseStarted:this.finalIslandCollapseStarted,finalIslandIndex:this.finalIslandIndex,hazard:this.hazard,sweep:this.sweep,bridge:this.bridge,phase:this.phase,elapsed:this.elapsed,countdown:this.countdown,zone:this.zone,winner:this.winner,resultReason:this.resultReason,players:[...this.players.values()],tiles:this.tiles};}
 }
