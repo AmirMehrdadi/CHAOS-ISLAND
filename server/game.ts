@@ -88,7 +88,7 @@ export class Game {
     this.updateFinalIsland();
     const gust=this.hazard?.kind==='wind'&&this.elapsed>=this.hazard.start ? this.hazard.direction*(1.4+this.elapsed/160) : 0;
     this.collapseClock-=dt; if(!this.hazard&&this.nextEvent-this.elapsed>5&&this.elapsed>15&&this.collapseClock<=0){const candidates=this.tiles.filter(t=>t.status==='solid'&&!this.isFinalPlatformTile(t)&&Math.hypot(t.x,t.z)>2.5);if(candidates.length){const t=candidates[Math.floor(this.random()*candidates.length)];this.warn(t,3);for(const n of this.tiles) if(n.status==='solid'&&!this.isFinalPlatformTile(n)&&Math.hypot(n.x-t.x,n.z-t.z)<2.1&&this.random()<.3)this.warn(n,4.5)}this.collapseClock=Math.max(1.5,5-this.elapsed/55)}
-    for(const t of this.tiles) if(t.status==='warning'&&this.elapsed>=t.deadline){t.status='gone';if(t.id==='0,0'&&this.finalIslandCollapseStarted)this.finalIslandExhausted=true;}
+    for(const t of this.tiles) if(t.status==='warning'&&this.elapsed+1e-8>=t.deadline){t.status='gone';if(t.id==='0,0'&&this.finalIslandCollapseStarted)this.finalIslandExhausted=true;}
     for(const p of this.players.values()) {if(!p.alive)continue;// Only carry grounded riders over holes. Solid ground takes precedence.
     const onDeck=!this.finalIslandCollapseStarted&&Math.abs(p.x-oldBridge)<=1.45&&Math.abs(p.z)<=.65;
     if(p.grounded && onDeck && !this.tiles.some(t=>t.status!=='gone' && Math.abs(t.x-p.x)<=1 && Math.abs(t.z-p.z)<=1)){
@@ -109,7 +109,7 @@ export class Game {
     const contenders=[...this.players.values()].filter(p=>p.alive);
     for(let i=0;i<contenders.length;i++)for(let j=i+1;j<contenders.length;j++){
       const a=contenders[i],b=contenders[j];
-      if(a.bumpCooldown>0||b.bumpCooldown>0||Math.abs(a.y-b.y)>.8)continue;
+      if(a.bumpCooldown>0||b.bumpCooldown>0||!a.grounded||!b.grounded)continue;
       let dx=b.x-a.x,dz=b.z-a.z;const distance=Math.hypot(dx,dz);
       if(distance>=.9)continue;
       if(distance<.001){dx=a.id.localeCompare(b.id)<=0?1:-1;dz=0}else{dx/=distance;dz/=distance;}
