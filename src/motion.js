@@ -1,4 +1,4 @@
-import { movePlayer, STEP, getSafeZoneRadius } from '../server/game.ts';
+import { movePlayer, sweepActive, STEP, getSafeZoneRadius } from '../server/game.ts';
 
 export class Motion {
   sequence=0;
@@ -50,13 +50,14 @@ export class Motion {
     const t=this.time;
     const wind=s.hazard?.kind==='wind'&&t>=s.hazard.start&&t<s.hazard.start+3 ?
       s.hazard.direction*(1.4+t/160):0;
-    const norm=Math.max(1,Math.hypot(input.x,input.z));
-    p.input={x:input.x/norm,z:input.z/norm,jump:input.jump};
+    const x=Math.max(-1,Math.min(1,input.x)),z=Math.max(-1,Math.min(1,input.z));
+    const norm=Math.max(1,Math.hypot(x,z));
+    p.input={x:x/norm,z:z/norm,jump:input.jump};
     if(input.jump)p.jumpBuffer=.12;
     movePlayer(p,{
-      tiles:s.tiles.filter(tile=>!tile.deadline||tile.deadline>t),
+      tiles:s.tiles,at:t,
       bridge:3*Math.sin(t*.65),zone:getSafeZoneRadius(t),
-      sweep:t*(.65+t/450),rotating:s.rotating,finalIslandCollapseStarted:t>=180
+      sweep:t*(.65+t/450),rotating:sweepActive(t,s.hazard,s.nextEvent),finalIslandCollapseStarted:t>=180
     },oldBridge,wind);
   }
 

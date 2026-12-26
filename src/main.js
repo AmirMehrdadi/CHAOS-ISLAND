@@ -73,15 +73,25 @@ const mat=c=>new THREE.MeshStandardMaterial({color:c,roughness:.8});const grass=
 const world=createWorld(scene), effects=createCollapseEffects(scene);
 const tileMeshes=new Map(), avatars=new Map();const tileGeo=new THREE.BoxGeometry(2,1.2,2);const tileWarn=mat('#ed8b42'),tileQuake=mat('#d7b85b');
 const safeRadius={value:11};
-for(const material of [grass,sand,tileWarn,tileQuake])clipGround(material,safeRadius);
+const groundMaterial=mat('#ffffff');
+groundMaterial.vertexColors=true;
+const colors=[];
+const normals=tileGeo.getAttribute('normal');
+for(let i=0;i<normals.count;i++){
+  const color=normals.getY(i)===1?grass.color:sand.color;
+  colors.push(color.r,color.g,color.b);
+}
+tileGeo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+for(const material of [groundMaterial,tileWarn,tileQuake])clipGround(material,safeRadius);
 const ring=new THREE.Mesh(new THREE.TorusGeometry(11,.09,8,100),new THREE.MeshBasicMaterial({color:'#d7fa82'}));ring.rotation.x=Math.PI/2;ring.position.y=.1;scene.add(ring);
 const finalIslandRing=new THREE.Mesh(new THREE.TorusGeometry(2.05,.075,8,64),new THREE.MeshBasicMaterial({color:'#ffbd62',transparent:true,opacity:.95}));finalIslandRing.rotation.x=Math.PI/2;finalIslandRing.position.y=.14;finalIslandRing.visible=false;scene.add(finalIslandRing);
+const bodyGeometry=new THREE.SphereGeometry(1,12,8);
 function avatar(p) {
   const g = new THREE.Group();
   const suit = mat(p.color), ink = mat('#112739'), cream = mat('#fff3cf');
   const bot = p.id.startsWith('bot-');
   function oval(material,x,y,z,w,h,d){
-    const part = new THREE.Mesh(new THREE.SphereGeometry(1,12,8),material);
+    const part = new THREE.Mesh(bodyGeometry,material);
     part.position.set(x,y,z);
     part.scale.set(w,h,d);
     g.add(part);
@@ -311,28 +321,34 @@ if(state.winner&&phase==='result'&&previousPhase!=='result')audio.play(state.win
 if(phase==='countdown'&&previousPhase!=='countdown'){wasGone.clear();wasWarn.clear()}previousPhase=phase;
 const ids=new Set(players.map(p=>p.id));for(const [id,g] of avatars)if(!ids.has(id)){scene.remove(g);if(g.userData.shadow)scene.remove(g.userData.shadow);
 g.traverse(part=>{
-  if(part.isMesh) part.geometry.dispose();
+  if(part.isMesh&&part.geometry!==bodyGeometry) part.geometry.dispose();
   part.material?.map?.dispose();
   part.material?.dispose();
 });
 avatars.delete(id)}for(const p of players){let g=avatars.get(p.id);if(!g){g=avatar(p);avatars.set(p.id,g)}const old=g.userData.target;if(p.id===room.sessionId){for(const event of playerFeedback(old,p)){if(event==='jump')audio.play('jump');if(event==='edgeJump')audio.play('edgeJump');if(event==='land')audio.play('land');if(event==='bump'){audio.play('bump');shake=Math.max(shake,.14);g.userData.bump=.18}if(event==='eliminated'&&!(phase==='result'&&!state.winner)){audio.play('eliminated');shake=.5}}}g.userData.target=p;g.visible=p.alive||p.y>-8}
-for(const t of tiles){let m=tileMeshes.get(t.id);if(!m){m=new THREE.Mesh(tileGeo,[sand,sand,grass,sand,sand,sand]);m.position.set(t.x,-.6,t.z);const crack=new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-.7,.606,-.55),new THREE.Vector3(-.15,.606,-.12),new THREE.Vector3(-.15,.606,-.12),new THREE.Vector3(.05,.606,.22),new THREE.Vector3(.05,.606,.22),new THREE.Vector3(.7,.606,.6),new THREE.Vector3(.05,.606,.22),new THREE.Vector3(.5,.606,-.3)]),new THREE.LineBasicMaterial({color:'#663f2c'}));crack.visible=false;m.add(crack);m.userData.crack=crack;scene.add(m);tileMeshes.set(t.id,m)}m.userData.tile=t;m.userData.crack.visible=t.status==='warning';m.userData.warning=t.status==='warning';m.material=t.status==='warning'?(state.hazard?.kind==='quake'&&state.hazard.targets.includes(t.id)?tileQuake:tileWarn):[sand,sand,grass,sand,sand,sand];if(phase==='playing'&&t.status==='warning'&&!wasWarn.has(t.id)){wasWarn.add(t.id);audio.play('warning')}if(phase==='playing'&&t.status==='gone'&&!wasGone.has(t.id)){wasGone.add(t.id);audio.play('collapse');shake=.3}}
+for(const t of tiles){let m=tileMeshes.get(t.id);if(!m){m=new THREE.Mesh(tileGeo,groundMaterial);m.position.set(t.x,-.6,t.z);const crack=new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-.7,.606,-.55),new THREE.Vector3(-.15,.606,-.12),new THREE.Vector3(-.15,.606,-.12),new THREE.Vector3(.05,.606,.22),new THREE.Vector3(.05,.606,.22),new THREE.Vector3(.7,.606,.6),new THREE.Vector3(.05,.606,.22),new THREE.Vector3(.5,.606,-.3)]),new THREE.LineBasicMaterial({color:'#663f2c'}));crack.visible=false;m.add(crack);m.userData.crack=crack;scene.add(m);tileMeshes.set(t.id,m)}m.userData.tile=t;m.userData.crack.visible=t.status==='warning';m.userData.warning=t.status==='warning';m.material=t.status==='warning'?(state.hazard?.kind==='quake'&&state.hazard.targets.includes(t.id)?tileQuake:tileWarn):groundMaterial;if(phase==='playing'&&t.status==='warning'&&!wasWarn.has(t.id)){wasWarn.add(t.id);audio.play('warning')}if(phase==='playing'&&t.status==='gone'&&!wasGone.has(t.id)){wasGone.add(t.id);audio.play('collapse');shake=.3}}
 const cue=drawHazards(state,avatars);
 if(cue) $('#phase').textContent=local && !local.alive?'OUT · WATCHING '+(players.find(p=>p.id===watching)?.name||'')+' · '+cue:cue;
 
 }
-const keys={};let joy={x:0,y:0},jump=false;addEventListener('keydown',e=>{if(e.code==='Space'){e.preventDefault();if(!e.repeat)jump=true}keys[e.key.toLowerCase()]=true});addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);addEventListener('blur',()=>{for(const k in keys)keys[k]=false;joy={x:0,y:0}});$('#jump').addEventListener('pointerdown',e=>{e.preventDefault();jump=true});const stick=$('#stick');function moveStick(e){const r=stick.getBoundingClientRect(),x=e.clientX-r.left-r.width/2,y=e.clientY-r.top-r.height/2,m=Math.max(1,Math.hypot(x,y));joy={x:x/m*Math.min(1,m/48),y:y/m*Math.min(1,m/48)}}stick.addEventListener('pointerdown',e=>{stick.setPointerCapture(e.pointerId);moveStick(e)});stick.addEventListener('pointermove',e=>{if(stick.hasPointerCapture(e.pointerId))moveStick(e)});for(const event of ['pointerup','pointercancel','lostpointercapture'])stick.addEventListener(event,()=>joy={x:0,y:0});
+const keys={};let joy={x:0,y:0},jump=false;addEventListener('keydown',e=>{if(e.code==='Space'){e.preventDefault();if(!e.repeat)jump=true}keys[e.key.toLowerCase()]=true});addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);addEventListener('blur',()=>{jump=false;for(const k in keys)keys[k]=false;joy={x:0,y:0}});$('#jump').addEventListener('pointerdown',e=>{e.preventDefault();jump=true});const stick=$('#stick');function moveStick(e){const r=stick.getBoundingClientRect(),x=e.clientX-r.left-r.width/2,y=e.clientY-r.top-r.height/2,m=Math.max(1,Math.hypot(x,y));joy={x:x/m*Math.min(1,m/48),y:y/m*Math.min(1,m/48)}}stick.addEventListener('pointerdown',e=>{stick.setPointerCapture(e.pointerId);moveStick(e)});stick.addEventListener('pointermove',e=>{if(stick.hasPointerCapture(e.pointerId))moveStick(e)});for(const event of ['pointerup','pointercancel','lostpointercapture'])stick.addEventListener(event,()=>joy={x:0,y:0});
 function controls(){
   return ({x:(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+joy.x,z:(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0)+joy.y,jump});
 }
 let lastSent=performance.now();
 setInterval(()=>{
-  if(room&&state?.phase==='playing'&&connectionState!=='reconnecting'&&!leaving){
+  if(room&&motion.local&&state?.phase==='playing'&&connectionState!=='reconnecting'&&!leaving){
     lastSent=performance.now();
     room.send('input',motion.submit(controls()));
     jump=false;
   }
 },50);
+addEventListener('visibilitychange',()=>{
+  if(document.hidden&&room&&motion.local&&connectionState!=='reconnecting'){
+    jump=false;
+    room.send('input',motion.submit({x:0,z:0,jump:false}));
+  }
+});
 let last=performance.now(),slow=0;function loop(now){requestAnimationFrame(loop);const dt=Math.min(.1,(now-last)/1000);last=now;world.update(now/1000);effects.update(dt);const animating=state?.phase==='playing'||state?.phase==='result';
 renderTime=animating?Math.max(renderTime,state.elapsed+(now-snapshotAt)/1000):0;
 const time=renderTime;

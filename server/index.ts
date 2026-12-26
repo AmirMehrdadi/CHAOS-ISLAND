@@ -19,7 +19,20 @@ class IslandRoom extends Room {
     });
     this.onMessage('start',client=>{if(this.game.phase==='lobby'&&this.clients[0]?.sessionId===client.sessionId&&this.game.players.size>=2&&[...this.game.players.values()].every(p=>p.connected&&(p.id===client.sessionId||p.ready)))this.game.begin()});
     this.onMessage('rematch',client=>{const p=this.game.players.get(client.sessionId);if(this.game.phase!=='result'||!p||!p.connected)return;p.ready=!p.ready;this.evaluateRematch()});
-    this.setSimulationInterval(()=>{this.game.tick();this.broadcast('snapshot',{...this.game.snapshot(),code:this.code,host:this.clients[0]?.sessionId})},STEP*1000);
+    let lastSummary='';
+    let lastSent=0;
+    this.setSimulationInterval(()=>{
+      this.game.tick();
+      const host=this.clients[0]?.sessionId;
+      const now=Date.now();
+      if(this.game.phase==='lobby'||this.game.phase==='result'){
+        const summary=JSON.stringify([this.game.phase,host,[...this.game.players.values()].map(p=>[p.id,p.ready,p.connected])]);
+        if(summary===lastSummary&&now-lastSent<1000)return;
+        lastSummary=summary;
+      }else lastSummary='';
+      this.broadcast('snapshot',{...this.game.snapshot(),code:this.code,host});
+      lastSent=now;
+    },STEP*1000);
     log('room_created',{roomId:this.roomId,code:this.code});
   }
   evaluateRematch() {

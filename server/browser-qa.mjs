@@ -158,6 +158,63 @@ async function degraded(){
   console.log('result and spectator passed');
 }
 
+async function cycles(){
+  const groups=[await createGroup(2),await createGroup(2)];
+  const codes=await all(groups,([p])=>p.textContent('#code'));
+  assert.notEqual(codes[0],codes[1]);
+  await all(groups,async([a,b])=>{
+    await click(b,'ready');await click(a,'start');
+    for(let i=0;i<3;i++){
+      await phase(a,'playing');
+      await b.keyboard.down('s');await phase(a,'result');await b.keyboard.up('s');
+      assert.equal(await a.evaluate(()=>qa().state.winner===qa().room.sessionId),true);
+      if(i<2){
+        await click(a,'again');await click(b,'again');
+        await phase(a,'countdown');
+      }
+    }
+    await all([a,b],p=>click(p,'leave'));
+    await all([a,b],p=>p.close());
+  });
+  await wait(800);
+  assert.ok(logs.split('room_disposed').length>=3);
+  console.log('two rooms, three rounds per room, both disposed');
+}
+async function stress(){
+  const pages=await createGroup(6);
+  const a=pages[0];
+  const cdp=await a.context().newCDPSession(a);
+  await cdp.send('Performance.enable');
+  const metrics=async()=>Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m=>[m.name,m.value]));
+  await all(pages.slice(1),p=>click(p,'ready'));await click(a,'start');
+  await phase(a,'playing');
+  const start=await metrics();
+  const report=await a.evaluate(async duration=>{
+    const frames=[],calls=[];
+    const began=performance.now();
+    let last=began;
+    while(last-began<duration){
+      const now=await new Promise(requestAnimationFrame);
+      if(now>last)frames.push(now-last);
+      last=now;
+      calls.push(qa().renderer.info.render.calls);
+    }
+    const avg=a=>a.reduce((s,n)=>s+n,0)/a.length;
+    return {frames:frames.length,avg:avg(frames),max:Math.max(...frames),
+      calls:avg(calls),maxCalls:Math.max(...calls),gpuResources:qa().renderer.info.memory,
+      avatars:qa().avatars.size,phase:qa().state.phase};
+  },Number(process.env.SAMPLE_MS||6500));
+  const end=await metrics();
+  console.log(JSON.stringify({...report,heapStart:start.JSHeapUsedSize,heapEnd:end.JSHeapUsedSize,
+    taskSeconds:end.TaskDuration-start.TaskDuration,wall:end.Timestamp-start.Timestamp,listeners:[start.JSEventListeners,end.JSEventListeners]}));
+  assert.equal(report.avatars,6);
+  assert.ok(report.frames>0);
+  assert.ok(report.calls<450,"six-avatar draw call budget");
+  await all(pages,p=>click(p,'leave'));
+  await a.waitForFunction(()=>qa().avatars.size===0);
+  await all(pages,p=>p.close());
+}
+
 async function match(n){
   const players=await createGroup(n);
   const [host,guest]=players;
@@ -201,6 +258,8 @@ try{
   if(process.env.QA_ONLY==='network')await reconnect();
   if(process.env.QA_ONLY==='matches')for(const size of [2,3,4,5,6])await match(size);
   if(process.env.QA_ONLY==='degraded')await degraded();
+  if(process.env.QA_ONLY==='stress')await stress();
+  if(process.env.QA_ONLY==='cycles')await cycles();
   // scenarios
   assert.deepEqual(errors,[]);
 }finally{

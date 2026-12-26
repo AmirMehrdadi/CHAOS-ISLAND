@@ -13,14 +13,27 @@ export function createWorld(scene) {
   for(let i=0;i<3;i++) { const ring=new THREE.Mesh(new THREE.RingGeometry(11.9+i*.6,12.02+i*.6,96),foam); ring.rotation.x=-Math.PI/2;ring.position.y=-1.76+i*.01;scene.add(ring);rings.push(ring); }
   const trunkGeometry=new THREE.CylinderGeometry(.13,.25,2.4,8,1);
   const frondGeometry=new THREE.SphereGeometry(1,8,5);frondGeometry.scale(.36,.1,1.35);
+  const scenery=new THREE.Group();
   for(let i=0;i<17;i++) {
     const angle=i*Math.PI*2/17, radius=12.3+(i%3)*.65;
     const group=new THREE.Group(), stem=new THREE.Mesh(trunkGeometry,trunk);stem.position.y=.35;stem.rotation.z=.13;group.add(stem);
     for(let n=0;n<6;n++){const frond=new THREE.Mesh(frondGeometry,n%2?leaf:leafLight);frond.position.set(.13,1.5,0);frond.rotation.y=n*Math.PI/3;frond.rotation.x=.22;group.add(frond)}
-    const scale=.65+(i%4)*.11;group.scale.setScalar(scale);group.position.set(Math.cos(angle)*radius,-.2,Math.sin(angle)*radius);group.rotation.y=angle;scene.add(group);
+    const scale=.65+(i%4)*.11;group.scale.setScalar(scale);group.position.set(Math.cos(angle)*radius,-.2,Math.sin(angle)*radius);group.rotation.y=angle;scenery.add(group);
   }
   const rockGeometry=new THREE.DodecahedronGeometry(1,1);
-  for(let i=0;i<20;i++){const angle=i*2.399,r=11.4+(i%4)*.8;const mesh=new THREE.Mesh(rockGeometry,i%3?sand:stone);mesh.position.set(Math.cos(angle)*r,-1.05,Math.sin(angle)*r);mesh.scale.set(.35+(i%3)*.14,.18,.3+(i%4)*.09);scene.add(mesh)}
+  for(let i=0;i<20;i++){const angle=i*2.399,r=11.4+(i%4)*.8;const mesh=new THREE.Mesh(rockGeometry,i%3?sand:stone);mesh.position.set(Math.cos(angle)*r,-1.05,Math.sin(angle)*r);mesh.scale.set(.35+(i%3)*.14,.18,.3+(i%4)*.09);scenery.add(mesh)}
+  scenery.updateMatrixWorld(true);
+  const batches=new Map();
+  scenery.traverse(part=>{
+    if(!part.isMesh)return;
+    if(!batches.has(part.material))batches.set(part.material,[]);
+    batches.get(part.material).push(part);
+  });
+  for(const [surface,parts] of batches){
+    const batch=new THREE.InstancedMesh(parts[0].geometry,surface,parts.length);
+    parts.forEach((part,i)=>batch.setMatrixAt(i,part.matrixWorld));
+    scene.add(batch);
+  }
   // A low central compass provides a landmark without hiding the collision surface.
   const compass=new THREE.Mesh(new THREE.RingGeometry(.65,.76,32),new THREE.MeshBasicMaterial({color:'#f7e8ad',transparent:true,opacity:.75,side:THREE.DoubleSide}));compass.rotation.x=-Math.PI/2;compass.position.y=.015;scene.add(compass);
   return { update(time){const positions=waterGeometry.attributes.position;for(let i=0;i<positions.count;i++){const x=base[i*3],y=base[i*3+1];positions.setZ(i,Math.sin(x*.17+time*.8)*.16+Math.cos(y*.14-time*.6)*.12)}positions.needsUpdate=true; if(Math.floor(time*5)!==this.lastNormal){waterGeometry.computeVertexNormals();this.lastNormal=Math.floor(time*5)}rings.forEach((ring,i)=>{const scale=1+((time*.025+i*.33)%1)*.08;ring.scale.setScalar(scale)})} };
