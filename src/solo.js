@@ -41,7 +41,17 @@ export function updateBots(game, bots) {
     } else {
       // Periodically pick a nearby safe tile, with a different sequence per bot.
       const nearby = choices.filter(tile => Math.hypot(tile.x - bot.x, tile.z - bot.z) <= 4.1);
-      const available = nearby.length ? nearby : choices;
+      // A solid destination may still be across a hole. Prefer a walkable route.
+      const clear = nearby.filter(tile => {
+        const steps = Math.ceil(Math.hypot(tile.x-bot.x, tile.z-bot.z) / .4);
+        for (let i=1; i<steps; i++) {
+          const x = bot.x + (tile.x-bot.x)*i/steps;
+          const z = bot.z + (tile.z-bot.z)*i/steps;
+          if (!game.tiles.some(t => t.status==='solid' && Math.abs(t.x-x)<=1 && Math.abs(t.z-z)<=1)) return false;
+        }
+        return true;
+      });
+      const available = clear.length ? clear : choices;
       target = available[(Math.floor(game.elapsed / 4) + index * 3) % available.length];
     }
     const dx = target.x - bot.x, dz = target.z - bot.z;

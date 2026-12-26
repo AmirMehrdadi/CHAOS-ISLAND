@@ -17,3 +17,7 @@ canvas{display:block;width:100%;height:100%;touch-action:none}.hud{position:abso
 .won #resultTitle{color:#dcff87}
 @keyframes arrive{from{opacity:0;transform:translate(-50%,-46%) scale(.96)}}
 @media(prefers-reduced-motion:reduce){.panel:not(.hidden){animation:none}}
+
+.status{background:#072534ed;color:#eeffac;padding:9px 12px;border-radius:10px;font-weight:700;line-height:1.4;max-width:90vw;display:inline-block}
+#count{top:16%;font-size:clamp(48px,8vw,82px)}
+@media(max-height:500px){#count{top:6%}.hint{display:none}.status{max-width:55vw}}

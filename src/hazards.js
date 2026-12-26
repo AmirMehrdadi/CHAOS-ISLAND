@@ -21,6 +21,7 @@ export function hazardView(scene) {
     const {elapsed,zone,hazard,tiles,phase}=state;
     const playing=phase==='playing';
     rotor.visible=playing && (state.rotating || (elapsed>20 && elapsed<=24));
+    rotor.material.color.set(state.rotating ? '#ea5038' : '#ffcc66');
     rotor.position.y=.17;
     rotor.rotation.y=-state.sweep;
     rotor.scale.x=Math.min(5,zone)/5;
@@ -55,9 +56,12 @@ export function hazardView(scene) {
       shadow.scale.setScalar(1/(1+Math.max(0,p.y)*.4));
     }
     if(!playing) return '';
+    if(rotor.visible && !state.rotating) return 'BAR STARTS IN '+Math.max(1,Math.ceil(24-elapsed));
     if(!hazard) return rotor.visible?'JUMP THE RED BAR':'SURVIVE THE COLLAPSE';
     const cue=hazard.kind==='wind' ? (hazard.direction>0?'WIND →':'← WIND') :
       hazard.kind==='wave'?'TIDAL WAVE · LEAVE ORANGE TILES':'FALLING ROCKS · LEAVE ORANGE TILES';
-    return remaining>0 ? cue+' · '+Math.ceil(remaining) : cue;
+    if (remaining > 0) return cue+' · '+Math.ceil(remaining);
+    if (hazard.kind==='wind') return cue+' · PUSH BACK';
+    return 'SURVIVE THE COLLAPSE';
   };
 }
