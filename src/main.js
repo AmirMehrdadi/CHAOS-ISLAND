@@ -23,10 +23,10 @@ import { createAudio } from './audio.js';
 import { createWorld, createCollapseEffects } from './world.js';
 
 const root=document.querySelector('#game');
-root.innerHTML=`<div id="count" class="hidden"></div><div class="hud"><div class="top"><div><div class="brand">CHAOS<span> ISLAND</span></div><div class="eyebrow">LAST ONE STANDING</div></div><div class="stats"><button class="pill sound" id="mute" aria-pressed="false">SOUND ON</button><div class="pill">SURVIVORS <b id="survivors">0</b></div><div class="pill">TIME <b id="clock">04:00</b></div></div></div><div class="bottom"><div><div class="status" id="phase">FIND YOUR FRIENDS</div><div class="hint">WASD / ARROWS to move · SPACE to jump<br>Jump just after an edge to recover. At 2:30, reach the center.</div></div><select aria-label="Watch survivor" id="watch" style="pointer-events:auto" class="pill hidden"></select><div class="pill" id="roomlabel">PRIVATE ROOM</div><button class="pill sound hidden" id="leave" type="button">LEAVE MATCH</button></div></div>
+root.innerHTML=`<div id="count" class="hidden"></div><div class="hud"><div class="top"><div><div class="brand">CHAOS<span> ISLAND</span></div><div class="eyebrow">LAST ONE STANDING</div></div><div class="stats"><button class="pill sound" id="mute" aria-pressed="false">SOUND ON</button><div class="pill">SURVIVORS <b id="survivors">0</b></div><div class="pill">TIME <b id="clock">04:00</b></div></div></div><div class="bottom"><div><div class="status" id="phase" role="status">FIND YOUR FRIENDS</div><div class="hint">WASD / ARROWS to move · SPACE to jump<br>Jump just after an edge to recover. At 2:30, reach the center.</div></div><select aria-label="Watch survivor" id="watch" style="pointer-events:auto" class="pill hidden"></select><div class="pill" id="roomlabel">PRIVATE ROOM</div><button class="pill sound hidden" id="leave" type="button">LEAVE MATCH</button></div></div>
 <div class="panel" id="lobby">
 <div class="eyebrow">LAST ONE STANDING</div><h1>CHAOS<br><em>ISLAND</em></h1>
-<p>Jump the sweep, dodge falling rocks and stay inside the shrinking ring.</p>
+<p>Stay inside the ring. Jump the red bar and leave cracked tiles before they sink.</p>
 <div class="actions">
 <input class="field" id="name" maxlength="16" placeholder="YOUR NAME" aria-label="Player name">
 <div id="modes" class="actions"><button class="btn" id="chooseSolo">PLAY SOLO</button><button class="btn secondary" id="friends">PLAY WITH FRIENDS</button></div>
@@ -40,7 +40,7 @@ root.innerHTML=`<div id="count" class="hidden"></div><div class="hud"><div class
 <button class="btn secondary" id="join">JOIN ROOM</button><div class="eyebrow">PRIVATE ROOMS · 2–6 PLAYERS</div></div>
 <button class="btn secondary hidden" id="back">BACK</button></div><p id="error" role="alert"></p></div>
 <div class="panel hidden" id="waiting"><div class="eyebrow" id="waitingLabel">PRIVATE ROOM</div><h1 id="code">------</h1><p id="shareHint">Share this code with friends.</p><button class="btn secondary" id="copyInvite">COPY INVITE LINK</button><output id="inviteFeedback"></output><p id="roster"></p><button class="btn hidden" id="ready">READY</button><button class="btn" id="start">START GAME</button><p id="waitingStatus">Waiting for at least 2 players</p></div>
-<div class="panel hidden" id="result"><div class="eyebrow">ROUND COMPLETE</div><h1 id="resultTitle"></h1><p id="resultText"></p><ol id="standings" style="list-style:none;padding:0"></ol><button class="btn" id="again">REMATCH</button><p id="readyStatus"></p></div><div class="mobile-controls hidden" id="controls"><div class="stick" id="stick"></div><button class="jump" id="jump">JUMP</button></div>`;
+<div class="panel hidden" id="result"><div class="eyebrow">ROUND COMPLETE</div><h1 id="resultTitle" aria-live="polite"></h1><p id="resultText"></p><ol id="standings" style="list-style:none;padding:0"></ol><button class="btn" id="again">REMATCH</button><p id="readyStatus"></p></div><div class="mobile-controls hidden" id="controls"><div class="stick" id="stick"></div><button class="jump" id="jump" aria-label="Jump">JUMP</button></div>`;
 const $=s=>document.querySelector(s), show=(s,on)=>$(s).classList.toggle('hidden',!on);
 const scene=new THREE.Scene();scene.background=new THREE.Color('#a9dcd3');scene.fog=new THREE.Fog('#a9dcd3',35,85);
 const camera=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,150);camera.position.set(0,20,27);camera.lookAt(innerWidth>=950?-8:0,0,0);
@@ -328,10 +328,13 @@ g.traverse(part=>{
 avatars.delete(id)}for(const p of players){let g=avatars.get(p.id);if(!g){g=avatar(p);avatars.set(p.id,g)}const old=g.userData.target;if(p.id===room.sessionId){for(const event of playerFeedback(old,p)){if(event==='jump')audio.play('jump');if(event==='edgeJump')audio.play('edgeJump');if(event==='land')audio.play('land');if(event==='bump'){audio.play('bump');shake=Math.max(shake,.14);g.userData.bump=.18}if(event==='eliminated'&&!(phase==='result'&&!state.winner)){audio.play('eliminated');shake=.5}}}g.userData.target=p;g.visible=p.alive||p.y>-8}
 for(const t of tiles){let m=tileMeshes.get(t.id);if(!m){m=new THREE.Mesh(tileGeo,groundMaterial);m.position.set(t.x,-.6,t.z);const crack=new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-.7,.606,-.55),new THREE.Vector3(-.15,.606,-.12),new THREE.Vector3(-.15,.606,-.12),new THREE.Vector3(.05,.606,.22),new THREE.Vector3(.05,.606,.22),new THREE.Vector3(.7,.606,.6),new THREE.Vector3(.05,.606,.22),new THREE.Vector3(.5,.606,-.3)]),new THREE.LineBasicMaterial({color:'#663f2c'}));crack.visible=false;m.add(crack);m.userData.crack=crack;scene.add(m);tileMeshes.set(t.id,m)}m.userData.tile=t;m.userData.crack.visible=t.status==='warning';m.userData.warning=t.status==='warning';m.material=t.status==='warning'?(state.hazard?.kind==='quake'&&state.hazard.targets.includes(t.id)?tileQuake:tileWarn):groundMaterial;if(phase==='playing'&&t.status==='warning'&&!wasWarn.has(t.id)){wasWarn.add(t.id);audio.play('warning')}if(phase==='playing'&&t.status==='gone'&&!wasGone.has(t.id)){wasGone.add(t.id);audio.play('collapse');shake=.3}}
 const cue=drawHazards(state,avatars);
+const alert=$('#phase');
+alert.classList.toggle('urgent',phase==='playing'&&!!state.hazard);
 if(cue) $('#phase').textContent=local && !local.alive?'OUT · WATCHING '+(players.find(p=>p.id===watching)?.name||'')+' · '+cue:cue;
 
 }
-const keys={};let joy={x:0,y:0},jump=false;addEventListener('keydown',e=>{if(e.code==='Space'){e.preventDefault();if(!e.repeat)jump=true}keys[e.key.toLowerCase()]=true});addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);addEventListener('blur',()=>{jump=false;for(const k in keys)keys[k]=false;joy={x:0,y:0}});$('#jump').addEventListener('pointerdown',e=>{e.preventDefault();jump=true});const stick=$('#stick');function moveStick(e){const r=stick.getBoundingClientRect(),x=e.clientX-r.left-r.width/2,y=e.clientY-r.top-r.height/2,m=Math.max(1,Math.hypot(x,y));joy={x:x/m*Math.min(1,m/48),y:y/m*Math.min(1,m/48)}}stick.addEventListener('pointerdown',e=>{stick.setPointerCapture(e.pointerId);moveStick(e)});stick.addEventListener('pointermove',e=>{if(stick.hasPointerCapture(e.pointerId))moveStick(e)});for(const event of ['pointerup','pointercancel','lostpointercapture'])stick.addEventListener(event,()=>joy={x:0,y:0});
+const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
+const keys={};let joy={x:0,y:0},jump=false;addEventListener('keydown',e=>{if(e.target.matches?.('input,select')||state?.phase!=='playing')return;if(e.code==='Space'){e.preventDefault();if(!e.repeat)jump=true}keys[e.key.toLowerCase()]=true});addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);addEventListener('blur',()=>{jump=false;for(const k in keys)keys[k]=false;joy={x:0,y:0}});$('#jump').addEventListener('pointerdown',e=>{e.preventDefault();jump=true});const stick=$('#stick');function moveStick(e){const r=stick.getBoundingClientRect(),x=e.clientX-r.left-r.width/2,y=e.clientY-r.top-r.height/2,m=Math.max(1,Math.hypot(x,y));joy={x:x/m*Math.min(1,m/48),y:y/m*Math.min(1,m/48)}}stick.addEventListener('pointerdown',e=>{stick.setPointerCapture(e.pointerId);moveStick(e)});stick.addEventListener('pointermove',e=>{if(stick.hasPointerCapture(e.pointerId))moveStick(e)});for(const event of ['pointerup','pointercancel','lostpointercapture'])stick.addEventListener(event,()=>joy={x:0,y:0});
 function controls(){
   return ({x:(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+joy.x,z:(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0)+joy.y,jump});
 }
@@ -356,7 +359,7 @@ for(const mesh of tileMeshes.values()){
   const tile=mesh.userData.tile;
   const pose=collapse(tile.status,tile.deadline,time);
   mesh.visible=pose.visible;
-  mesh.userData.crack.position.x=pose.shake;
+  mesh.userData.crack.position.x=reducedMotion.matches?0:pose.shake;
   mesh.position.y=-.6-pose.depth;
   // Keep the playable top planar. Only the fracture tilts before support ends.
   mesh.userData.crack.rotation.z=pose.tilt;
@@ -385,5 +388,5 @@ const stretch=p.grounded?bounce:Math.min(.12,Math.max(0,p.y)*.09);
 g.scale.set(1-stretch,1+stretch,1-stretch)}const focus=state?.players.find(p=>p.id===room?.sessionId&&p.alive) || state?.players.find(p=>p.id===watching&&p.alive)||state?.players.find(p=>p.alive);
 const me=avatars.get(focus?.id);if(me){camera.position.x=THREE.MathUtils.damp(camera.position.x,me.position.x,2,dt);camera.position.z=THREE.MathUtils.damp(camera.position.z,me.position.z+22,3,dt);
 camera.position.y=THREE.MathUtils.damp(camera.position.y,18,3,dt);
-camera.lookAt(camera.position.x,0,camera.position.z-22)}if(shake>0){shake-=dt;camera.position.x+=(Math.random()-.5)*shake}if(renderer)renderer.render(scene,camera)}requestAnimationFrame(loop);
+camera.lookAt(camera.position.x,0,camera.position.z-22)}if(shake>0&&!reducedMotion.matches){shake-=dt;camera.position.x+=(Math.random()-.5)*shake}if(renderer)renderer.render(scene,camera)}requestAnimationFrame(loop);
 addEventListener('resize',()=>{if(!state)camera.lookAt(innerWidth>=950?-8:0,0,0);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();if(renderer)renderer.setSize(innerWidth,innerHeight)});

@@ -158,6 +158,26 @@ async function degraded(){
   console.log('result and spectator passed');
 }
 
+async function mobile(){
+  const p=await page({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+  await load(p);
+  await p.tap('#chooseSolo');await p.tap('#solo');await phase(p,'playing');
+  await p.tap('#jump');
+  await p.waitForFunction(()=>qa().state.players[0].jumpSeq>0);
+  for(const [width,height] of [[390,844],[844,390]]){
+    await p.setViewportSize({width,height});
+    await wait(350);
+    await p.screenshot({path:'/private/tmp/chaos-quality-r5/mobile-'+width+'.png'});
+    const boxes=await p.evaluate(()=>['#leave','#jump','#stick','#phase'].map(id=>{
+      const r=document.querySelector(id).getBoundingClientRect();
+      return [id,r.left,r.top,r.right,r.bottom];
+    }));
+    console.log(boxes);
+    for(const [,x,y,right,bottom] of boxes)assert.ok(x>=0&&y>=0&&right<=width&&bottom<=height);
+    assert.equal(await p.getAttribute('#jump','aria-label'),'Jump');
+  }
+  await p.tap('#leave');await p.close();
+}
 async function cycles(){
   const groups=[await createGroup(2),await createGroup(2)];
   const codes=await all(groups,([p])=>p.textContent('#code'));
@@ -260,6 +280,7 @@ try{
   if(process.env.QA_ONLY==='degraded')await degraded();
   if(process.env.QA_ONLY==='stress')await stress();
   if(process.env.QA_ONLY==='cycles')await cycles();
+  if(process.env.QA_ONLY==='mobile')await mobile();
   // scenarios
   assert.deepEqual(errors,[]);
 }finally{

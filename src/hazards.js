@@ -73,6 +73,8 @@ export function hazardView(scene) {
     }
     if(!playing) return '';
     if(rotor.visible && !state.rotating) return 'BAR STARTS IN '+Math.max(1,Math.ceil(24-elapsed));
+    if(!hazard&&state.finalIslandCollapseStarted)return 'FINAL ISLAND · LEAVE CRACKED TILES';
+    if(!hazard&&elapsed>=150)return 'SUDDEN DEATH · REACH THE CENTER';
     if(!hazard) return rotor.visible?'JUMP THE RED BAR':'SURVIVE THE COLLAPSE';
     const cue=hazard.kind==='wind' ? (hazard.direction>0?'WIND →':'← WIND') :
       hazard.kind==='wave'?'TIDAL WAVE · LEAVE ORANGE TILES':
