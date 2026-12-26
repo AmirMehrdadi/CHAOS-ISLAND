@@ -196,6 +196,11 @@ for (const difficulty of difficulties) {
       }
     }
 
+    const classifiedRounds = lastSurvivorWins + scoreBasedWins + trueSimultaneousDraws + timeouts + otherResults;
+    if (classifiedRounds !== seedCount) throw new Error(`${difficulty}/${strategy}: classified ${classifiedRounds} of ${seedCount} rounds`);
+    if (scoreBasedWins !== 0) throw new Error(`${difficulty}/${strategy}: score-based wins must remain disabled`);
+    if (strategy !== 'idle' && strategyTotals.activeInputTicks === 0) throw new Error(`${difficulty}/${strategy}: active controller produced no movement`);
+
     durations.sort((a, b) => a - b);
     summaries.push({
       difficulty,
