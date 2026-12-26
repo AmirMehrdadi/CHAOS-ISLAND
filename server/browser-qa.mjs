@@ -1,6 +1,10 @@
 // Local acceptance runner. Vite instrumentation exists only in this test server.
 import { createServer } from 'vite';
 import { spawn } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { once } from 'node:events';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -18,14 +22,31 @@ const vite=await createServer({
   plugins:[{name:'acceptance',enforce:'pre',transform(code,id){
     if(!id.endsWith('/src/main.js'))return;
     return code+`
-      window.qa=()=>({room,state,avatars,renderer,connectionState,watching,tileMeshes});
+      window.qa=()=>({room,state,avatars,renderer,connectionState,watching,tileMeshes,
+        scene,ring,Game,receive,audio});
     `;
   }}]
 });
 const errors=[];
-let browser;
-async function page(options={}){
-  const p=await browser.newPage({viewport:{width:800,height:600},...options});
+let browser,chrome,profile;
+async function launchBackground(){
+  // Use Chrome's default tab visibility. Playwright normally forces all pages focused.
+  profile=await mkdtemp(join(tmpdir(),'chaos-qa-'));
+  chrome=spawn(process.env.CHROME_PATH||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',[
+    '--user-data-dir='+profile,'--remote-debugging-port=0','--no-first-run','--no-default-browser-check',
+    '--enable-unsafe-swiftshader','--headless=new','about:blank'
+  ],{stdio:['ignore','ignore','pipe']});
+  let log='';
+  chrome.stderr.on('data',data=>{log+=data});
+  for(let i=0;i<100&&!log.includes('DevTools listening');i++)await wait(100);
+  const endpoint=log.match(/DevTools listening on (ws:\/\/[^\s]+)/)?.[1];
+  assert.ok(endpoint,'Chrome debugging endpoint unavailable');
+  return chromium.connectOverCDP(endpoint,{noDefaults:true});
+}
+async function page(options={},useNativeFocus=false){
+  const settings={viewport:{width:800,height:600},...options};
+  const p=useNativeFocus?
+    await browser.contexts()[0].newPage():await browser.newPage(settings);
   p.setDefaultTimeout(15000);
   p.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});
   p.on('console',m=>{if(m.type()==='error'&&/Shader Error|VALIDATE_STATUS/.test(m.text()))errors.push(m.text())});
@@ -76,7 +97,9 @@ async function graphics(){
   console.log('graphics and navigation passed');
 }
 async function createGroup(n){
-  const players=await Promise.all(Array.from({length:n},()=>page({viewport:{width:720,height:540}})));
+  const players=await Promise.all(Array.from({length:n},(_,i)=>page({viewport:{width:720,height:540}},
+    process.env.QA_ONLY==='background'&&i===1)));
+  if(process.env.QA_ONLY==='background')await players[1].bringToFront();
   await all(players,async(p,i)=>{
     await load(p);
     await p.fill('#name','Player '+i);
@@ -178,6 +201,137 @@ async function mobile(){
   }
   await p.tap('#leave');await p.close();
 }
+async function geometry(){
+  const p=await page();
+  await load(p);
+  await click(p,'chooseSolo');await click(p,'solo');await phase(p,'playing');
+  await p.waitForFunction(()=>qa().state.zone<10.95);
+  const result=await p.evaluate(()=>{
+    const {Game,state,scene,ring,tileMeshes,receive,audio}=qa();
+    const game=new Game();
+    const deck=scene.children.find(m=>m.geometry?.parameters?.width===2.9);
+    const tile=tileMeshes.get('0,0');
+    const bounds=mesh=>{
+      mesh.geometry.computeBoundingBox();
+      const {min,max}=mesh.geometry.boundingBox;
+      return [max.x,-min.x,max.z,-min.z,max.y+mesh.position.y];
+    };
+    const clip=mesh=>{
+      const shader={uniforms:{},vertexShader:'',fragmentShader:'#include <color_fragment>'};
+      mesh.material.onBeforeCompile(shader);
+      if(!shader.fragmentShader.includes('discard'))throw Error('ground not clipped');
+      return shader.uniforms.safeRadius.value;
+    };
+    const checks=[];
+    game.zone=state.zone;
+    game.bridge=state.bridge;
+    game.tiles=game.tiles.filter(t=>t.id==='0,0');
+    game.finalIslandCollapseStarted=true;
+    function edges(mesh,x,z){
+      const [right,left,front,back,y]=bounds(mesh);
+      for(const [dx,dz] of [[right,0],[-left,0],[0,front],[0,-back]]){
+        checks.push(game.hasSupport(x+dx*.99999,z+dz*.99999),
+          !game.hasSupport(x+dx*1.00001,z+dz*1.00001));
+      }
+      checks.push(Math.abs(y)<1e-6);
+    }
+    edges(tile,0,0);
+    game.finalIslandCollapseStarted=false;
+    game.tiles=[];
+    edges(deck,deck.position.x,deck.position.z);
+    game.resetTiles();
+    const radius=ring.geometry.parameters.radius*ring.scale.x;
+    checks.push(Math.abs(radius-state.zone)<1e-6,clip(tile)===state.zone,clip(deck)===state.zone,
+      game.hasSupport(radius-.00001,0),!game.hasSupport(radius+.00001,0));
+    const sounds=[],play=audio.play;
+    audio.play=key=>sounds.push(key);
+    const draws=[];
+    for(const resultReason of ['simultaneous_draw','arena_exhaustion_draw','timeout_draw']){
+      receive(state);
+      receive({...state,phase:'result',resultReason,winner:'',standings:state.players});
+      draws.push([document.querySelector('#resultTitle').textContent,
+        document.querySelector('#result').classList.contains('won'),document.querySelector('#resultText').textContent]);
+    }
+    audio.play=play;
+    return {checks,draws,sounds,deck:bounds(deck),tile:bounds(tile),radius};
+  });
+  console.log(result);
+  assert.ok(result.checks.every(Boolean));
+  assert.equal(new Set(result.draws.map(row=>row[2])).size,3);
+  for(const [title,won] of result.draws){assert.equal(title,'DRAW');assert.equal(won,false)}
+  assert.ok(!result.sounds.some(sound=>['victory','defeat','eliminated'].includes(sound)));
+  await click(p,'leave');await p.close();
+}
+async function burst(){
+  const [a,b]=await createGroup(2);
+  await click(b,'ready');await click(a,'start');await phase(b,'playing');
+  await b.evaluate(()=>{
+    const {room}=qa();
+    const send=room.send.bind(room);
+    room.send=(type,data)=>{if(type!=='input')send(type,data)};
+    for(let i=0;i<3;i++)send('input',{seq:1000+i,x:i===2?1:0,z:0,jump:i===1});
+  });
+  await wait(800);
+  const {jumpSeq,ack,input}=await a.evaluate(()=>qa().state.players[1]);
+  console.log({jumpSeq,ack,input});
+  assert.equal(jumpSeq,1);
+  assert.equal(ack,1002);
+  assert.equal(input.x,0);
+  await all([a,b],p=>click(p,'leave'));await all([a,b],p=>p.close());
+}
+async function background(){
+  const [a,b]=await createGroup(2);
+  await click(b,'ready');await click(a,'start');await phase(b,'playing');
+  const cover=await b.context().newPage();
+  await b.bringToFront();
+  const session=await b.evaluate(()=>qa().room.sessionId);
+  await b.evaluate(()=>{
+    window.visibility=[];
+    document.addEventListener('visibilitychange',()=>window.visibility.push(document.visibilityState));
+  });
+  await b.keyboard.down('d');
+  await a.waitForFunction(()=>qa().state.players[1].input.x>0);
+  await cover.bringToFront();
+  await wait(850);
+  const input=await a.evaluate(()=>qa().state.players[1].input.x);
+  await b.bringToFront();await wait(400);
+  const seen=await b.evaluate(()=>window.visibility);
+  console.log('background',seen,input);
+  assert.ok(seen?.includes('hidden')&&seen.at(-1)==='visible');
+  assert.equal(await b.evaluate(()=>qa().room.sessionId),session);
+  assert.equal(input,0);
+  assert.equal(await a.evaluate(()=>qa().state.players[1].input.x),0);
+  await cover.close();await b.keyboard.up('d');await all([a,b],p=>click(p,'leave'));
+  await all([a,b],p=>p.close());
+}
+async function boundaries(){
+  const pages=await createGroup(4);
+  const [a,b,c,d]=pages;
+  await all([b,c,d],p=>click(p,'ready'));await click(a,'start');
+  await phase(a,'playing');
+  const firstGuest=await a.evaluate(()=>qa().state.players[1].id);
+  await a.keyboard.down('a');await a.keyboard.down('s');
+  await a.waitForFunction(()=>qa().state.players.some(p=>p.bumpSeq>0),null,{timeout:3500});
+  await a.keyboard.up('a');await a.keyboard.up('s');
+  await d.waitForFunction(id=>qa().state.players.find(p=>p.id===id).bumpSeq>0,firstGuest);
+  await b.keyboard.down('s');await b.waitForSelector('#watch');
+  const target=await c.evaluate(()=>qa().room.sessionId);
+  await b.selectOption('#watch',target);
+  await click(c,'leave');
+  await b.waitForFunction(id=>qa().watching&&qa().watching!==id,target);
+  await a.waitForFunction(()=>qa().state.tiles.some(t=>t.status==='warning'),null,{timeout:30000});
+  const tile=await a.evaluate(()=>qa().state.tiles.find(t=>t.status==='warning').id);
+  await a.screenshot({path:'/private/tmp/chaos-quality-r5/warning.png'});
+  await a.waitForFunction(id=>qa().tileMeshes.get(id).userData.splashed,tile);
+  assert.ok(await a.evaluate(id=>!qa().tileMeshes.get(id).visible,tile));
+  await a.screenshot({path:'/private/tmp/chaos-quality-r5/gone.png'});
+  await d.reload();await d.waitForSelector('#friends');
+  await a.waitForFunction(()=>qa().state.players.some(p=>!p.connected));
+  await a.waitForFunction(()=>qa().state.phase==='result',null,{timeout:30000});
+  assert.equal(await a.locator('#standings li').count(),4);
+  await all(pages,p=>p.close());
+  console.log('contact replicated, spectator switched, tile disappeared, refresh and standings passed');
+}
 async function cycles(){
   const groups=[await createGroup(2),await createGroup(2)];
   const codes=await all(groups,([p])=>p.textContent('#code'));
@@ -251,9 +405,6 @@ async function match(n){
   await host.waitForFunction(()=>qa().state.players.every(p=>p.jumpSeq>0));
   const id=await host.evaluate(()=>qa().room.sessionId);
   await all(players.slice(1),p=>p.keyboard.down('s'));
-  if(n>=4){
-    await guest.waitForSelector('#watch').catch(()=>{});
-  }
   await all(players,p=>phase(p,'result'));
   for(const p of players){
     assert.equal(await p.evaluate(()=>qa().state.winner),id);
@@ -273,7 +424,8 @@ try{
   await vite.listen();
   for(let i=0;i<100&&!logs.includes('listening');i++)await wait(100);
   assert.ok(logs.includes('listening'));
-  browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-unsafe-swiftshader','--disable-background-timer-throttling']});
+  browser=process.env.QA_ONLY==='background'?await launchBackground():
+    await chromium.launch({channel:'chrome',headless:true,args:['--enable-unsafe-swiftshader','--disable-background-timer-throttling']});
   if(!process.env.QA_ONLY)await graphics();
   if(process.env.QA_ONLY==='network')await reconnect();
   if(process.env.QA_ONLY==='matches')for(const size of [2,3,4,5,6])await match(size);
@@ -281,10 +433,19 @@ try{
   if(process.env.QA_ONLY==='stress')await stress();
   if(process.env.QA_ONLY==='cycles')await cycles();
   if(process.env.QA_ONLY==='mobile')await mobile();
-  // scenarios
+  if(process.env.QA_ONLY==='boundaries')await boundaries();
+  if(process.env.QA_ONLY==='geometry')await geometry();
+  if(process.env.QA_ONLY==='background')await background();
+  if(process.env.QA_ONLY==='burst')await burst();
   assert.deepEqual(errors,[]);
 }finally{
   await browser?.close();
+  if(chrome&&chrome.exitCode===null&&chrome.signalCode===null){
+    const closed=once(chrome,'exit');
+    chrome.kill();
+    await closed;
+  }
+  if(profile)await rm(profile,{recursive:true,force:true,maxRetries:3});
   await vite.close();
   server.kill();
 }

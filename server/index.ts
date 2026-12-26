@@ -5,14 +5,31 @@ import { Game, STEP } from './game.js';
 
 const log=(event:string, details:Record<string,unknown>={})=>console.log(JSON.stringify({time:new Date().toISOString(),event,...details}));
 class IslandRoom extends Room {
-  maxClients=6; game=new Game(); rates=new Map<string,number>(); code='';
+  maxClients=6; game=new Game(); code='';
+  rates=new Map<string,{credit:number,at:number,lastSequence:number}>();
   async onCreate() {
     // Codes are looked up via matchmaking metadata, not client-supplied state.
     const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     do { this.code=Array.from({length:6},()=>alphabet[Math.floor(Math.random()*alphabet.length)]).join(''); } while((await matchMaker.query({name:'island'})).some(r=>r.metadata?.code===this.code));
     await this.setPrivate(true);
     await this.setMetadata({code:this.code});
-    this.onMessage('input',(client,data)=>{const now=Date.now();if(now-(this.rates.get(client.sessionId)||0)<30)return;this.rates.set(client.sessionId,now);this.game.input(client.sessionId,data)});
+    this.onMessage('input',(client,data)=>{
+      const id=client.sessionId;
+      const player=this.game.players.get(id);
+      if(!player?.connected||this.game.phase!=='playing')return;
+      // Jitter can batch a jump and a direction change into one network read.
+      // Allow four messages together, replenishing one credit every 30 ms.
+      const now=performance.now();
+      const budget=this.rates.get(id)??{credit:120,at:now,lastSequence:0};
+      budget.credit=Math.min(120,budget.credit+now-budget.at);
+      budget.at=now;
+      if(budget.credit<30)return;
+      budget.credit-=30;
+      this.rates.set(id,budget);
+      const ack=player.ack;
+      this.game.input(id,data);
+      if(player.ack>ack)budget.lastSequence=now;
+    });
     this.onMessage('ready',client=>{
       const player=this.game.players.get(client.sessionId);
       if(player && this.game.phase==='lobby') player.ready=!player.ready;
@@ -22,6 +39,13 @@ class IslandRoom extends Room {
     let lastSummary='';
     let lastSent=0;
     this.setSimulationInterval(()=>{
+      // Sequenced clients send at 20 Hz. Stop stale movement after seven missed updates.
+      const time=performance.now();
+      for(const player of this.game.players.values()){
+        if(player.ack && time-(this.rates.get(player.id)?.lastSequence??0)>350){
+          player.input.x=player.input.z=0;
+        }
+      }
       this.game.tick();
       const host=this.clients[0]?.sessionId;
       const now=Date.now();

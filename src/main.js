@@ -340,18 +340,22 @@ function controls(){
 }
 let lastSent=performance.now();
 setInterval(()=>{
-  if(room&&motion.local&&state?.phase==='playing'&&connectionState!=='reconnecting'&&!leaving){
+  if(!document.hidden&&room&&motion.local&&state?.phase==='playing'&&connectionState!=='reconnecting'&&!leaving){
     lastSent=performance.now();
     room.send('input',motion.submit(controls()));
     jump=false;
   }
 },50);
-addEventListener('visibilitychange',()=>{
-  if(document.hidden&&room&&motion.local&&connectionState!=='reconnecting'){
-    jump=false;
+function pauseControls(){
+  jump=false;
+  for(const key in keys)keys[key]=false;
+  joy={x:0,y:0};
+  if(room&&motion.local&&state?.phase==='playing'&&connectionState!=='reconnecting'&&!leaving){
     room.send('input',motion.submit({x:0,z:0,jump:false}));
   }
-});
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pauseControls()});
+document.addEventListener('freeze',pauseControls);
 let last=performance.now(),slow=0;function loop(now){requestAnimationFrame(loop);const dt=Math.min(.1,(now-last)/1000);last=now;world.update(now/1000);effects.update(dt);const animating=state?.phase==='playing'||state?.phase==='result';
 renderTime=animating?Math.max(renderTime,state.elapsed+(now-snapshotAt)/1000):0;
 const time=renderTime;
