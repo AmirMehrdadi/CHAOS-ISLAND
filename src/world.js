@@ -1,0 +1,39 @@
+import * as THREE from 'three';
+
+// Decorative geometry is shared across the island to keep memory use predictable.
+export function createWorld(scene) {
+  const material = (color, options = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.8, ...options });
+  const trunk = material('#9e6d44'), leaf = material('#267b60'), leafLight = material('#4da578');
+  const sand = material('#e3c58b'), stone = material('#7c9184'), foam = new THREE.MeshBasicMaterial({ color:'#b6f4df', transparent:true, opacity:.32, side:THREE.DoubleSide });
+  const waterGeometry = new THREE.PlaneGeometry(160,160,40,40);
+  const water = new THREE.Mesh(waterGeometry, material('#36a5a4',{roughness:.36, metalness:.1}));
+  water.rotation.x=-Math.PI/2; water.position.y=-1.85; scene.add(water);
+  const base = waterGeometry.attributes.position.array.slice();
+  const rings=[];
+  for(let i=0;i<3;i++) { const ring=new THREE.Mesh(new THREE.RingGeometry(11.9+i*.6,12.02+i*.6,96),foam); ring.rotation.x=-Math.PI/2;ring.position.y=-1.76+i*.01;scene.add(ring);rings.push(ring); }
+  const trunkGeometry=new THREE.CylinderGeometry(.13,.25,2.4,8,1);
+  const frondGeometry=new THREE.SphereGeometry(1,8,5);frondGeometry.scale(.36,.1,1.35);
+  for(let i=0;i<17;i++) {
+    const angle=i*Math.PI*2/17, radius=12.3+(i%3)*.65;
+    const group=new THREE.Group(), stem=new THREE.Mesh(trunkGeometry,trunk);stem.position.y=.35;stem.rotation.z=.13;group.add(stem);
+    for(let n=0;n<6;n++){const frond=new THREE.Mesh(frondGeometry,n%2?leaf:leafLight);frond.position.set(.13,1.5,0);frond.rotation.y=n*Math.PI/3;frond.rotation.x=.22;group.add(frond)}
+    const scale=.65+(i%4)*.11;group.scale.setScalar(scale);group.position.set(Math.cos(angle)*radius,-.2,Math.sin(angle)*radius);group.rotation.y=angle;scene.add(group);
+  }
+  const rockGeometry=new THREE.DodecahedronGeometry(1,1);
+  for(let i=0;i<20;i++){const angle=i*2.399,r=11.4+(i%4)*.8;const mesh=new THREE.Mesh(rockGeometry,i%3?sand:stone);mesh.position.set(Math.cos(angle)*r,-1.05,Math.sin(angle)*r);mesh.scale.set(.35+(i%3)*.14,.18,.3+(i%4)*.09);scene.add(mesh)}
+  // A low central compass provides a landmark without hiding the collision surface.
+  const compass=new THREE.Mesh(new THREE.RingGeometry(.65,.76,32),new THREE.MeshBasicMaterial({color:'#f7e8ad',transparent:true,opacity:.75,side:THREE.DoubleSide}));compass.rotation.x=-Math.PI/2;compass.position.y=.015;scene.add(compass);
+  return { update(time){const positions=waterGeometry.attributes.position;for(let i=0;i<positions.count;i++){const x=base[i*3],y=base[i*3+1];positions.setZ(i,Math.sin(x*.17+time*.8)*.16+Math.cos(y*.14-time*.6)*.12)}positions.needsUpdate=true; if(Math.floor(time*5)!==this.lastNormal){waterGeometry.computeVertexNormals();this.lastNormal=Math.floor(time*5)}rings.forEach((ring,i)=>{const scale=1+((time*.025+i*.33)%1)*.08;ring.scale.setScalar(scale)})} };
+}
+
+export function createCollapseEffects(scene) {
+  const debrisGeo=new THREE.BoxGeometry(1,1,1), debrisMat=new THREE.MeshStandardMaterial({color:'#d7bb80',roughness:1});
+  const dustGeo=new THREE.SphereGeometry(1,6,4), dustMat=new THREE.MeshBasicMaterial({color:'#f5e1b5',transparent:true,opacity:.42,depthWrite:false});
+  const fragments=[];
+  function burst(x,z) {
+    if(fragments.length>72)return;
+    for(let i=0;i<5;i++){const mesh=new THREE.Mesh(i<3?debrisGeo:dustGeo,i<3?debrisMat:dustMat);const size=i<3?.25+Math.random()*.25:.28+Math.random()*.28;mesh.scale.setScalar(size);mesh.position.set(x+(Math.random()-.5),-.1,z+(Math.random()-.5));scene.add(mesh);fragments.push({mesh,vx:(Math.random()-.5)*2,vy:1+Math.random()*2,vz:(Math.random()-.5)*2,life:1.2})}
+  }
+  function update(dt){for(let i=fragments.length-1;i>=0;i--){const f=fragments[i];f.life-=dt;f.vy-=8*dt;f.mesh.position.x+=f.vx*dt;f.mesh.position.y+=f.vy*dt;f.mesh.position.z+=f.vz*dt;f.mesh.rotation.x+=dt*2;f.mesh.rotation.z+=dt;if(f.life<=0||f.mesh.position.y< -1.9){scene.remove(f.mesh);fragments.splice(i,1)}}}
+  return {burst,update};
+}
