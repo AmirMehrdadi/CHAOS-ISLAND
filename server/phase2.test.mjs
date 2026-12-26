@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Game, JUMP_HORIZONTAL_REACH } from './game.ts';
 import { playerFeedback } from '../src/feedback.js';
+import * as THREE from 'three';
+import { hazardView } from '../src/hazards.js';
 
 function playingGame(random=()=>0) {
   const game=new Game(random);
@@ -118,6 +120,17 @@ test('QA-12: local feedback distinguishes edge jumps and player contact',()=>{
   const edgeJump={grounded:false,y:.3,alive:true,jumpSeq:1,coyoteJump:true,bumpSeq:0};
   assert.deepEqual(playerFeedback(previous,edgeJump),['jump','edgeJump']);
   assert.deepEqual(playerFeedback(edgeJump,{...edgeJump,bumpSeq:1}),['bump']);
+});
+
+test('QA-13: quake has a distinct visible ring and a readable HUD cue',()=>{
+  const scene=new THREE.Scene();
+  const draw=hazardView(scene);
+  const state={phase:'playing',elapsed:1,zone:11,hazard:{kind:'quake',start:5,direction:1,targets:['0,0','1,0']},tiles:[{id:'0,0',x:0,z:0},{id:'1,0',x:2,z:0}],rotating:false,sweep:0,bridge:0};
+  const cue=draw(state,new Map());
+  assert.match(cue,/GROUND QUAKE/);
+  assert.match(cue,/LEAVE GOLD TILES/);
+  const visibleRings=scene.children.filter(object=>object.geometry?.type==='RingGeometry'&&object.visible);
+  assert.equal(visibleRings.length,3,'three expanding rings communicate the impact zone');
 });
 
 test('QA-13: hazard warnings remain visible for the full four-second response window',()=>{
