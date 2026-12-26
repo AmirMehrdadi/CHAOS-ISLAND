@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Game, JUMP_HORIZONTAL_REACH } from './game.ts';
 import { playerFeedback } from '../src/feedback.js';
+import { updateBots } from '../src/solo.js';
 import * as THREE from 'three';
 import { hazardView } from '../src/hazards.js';
 
@@ -65,6 +66,18 @@ test('QA-07: every outer final-island tile has a jump-reachable route to the cen
   for(const tile of outer.slice(1)){
     assert.ok(game.reachableTilesFrom(tile.x,tile.z).some(target=>target.id===center.id));
   }
+});
+
+test('QA-07: bots choose a jump-reachable refuge when their current tile warns',()=>{
+  const game=playingGame();
+  game.zone=2.2;
+  const bot=game.players.get('a');
+  bot.x=2;bot.z=0;bot.grounded=true;
+  for(const tile of game.tiles)tile.status=['1,0','0,0','-1,0'].includes(tile.id)?'solid':'gone';
+  game.tiles.find(tile=>tile.id==='1,0').status='warning';
+  updateBots(game,['a'],'Hard');
+  assert.ok(bot.input.x<0,'bot steers toward the center refuge');
+  assert.equal(bot.input.jump,true,'bot jumps from the warned edge');
 });
 
 test('QA-08: coyote-time permits a deliberate recovery jump immediately after leaving an edge',()=>{
