@@ -1,29 +1,56 @@
 # CHAOS ISLAND
 
-A browser-based 3D party-game prototype. The island is shrinking. Be the last one standing.
+A real-time, private-room island survival game for 2–6 people. Players move and jump across a collapsing island; the last survivor wins. There are no bots.
 
-## Run locally
+## Local development
 
-```bash
-npm install
+Use Node.js 22 or newer and npm. In one terminal:
+
+```sh
+npm ci
+npm run server
+```
+
+In another terminal:
+
+```sh
 npm run dev
 ```
 
-Open the local URL printed by Vite.
+Open the Vite URL in two or more browser windows. Enter a name, create a room, and share its six-character code. The host starts once at least two players have joined. Move with WASD or arrow keys and jump with Space, or use the on-screen joystick and jump button. After a round, all remaining players must select Rematch. To play on another device, use your computer's LAN address for Vite and set `VITE_SERVER_URL=ws://YOUR_LAN_IP:2567` before starting Vite; allow both ports through your firewall.
 
-## Current prototype
+## Architecture
 
-- Stylized low-poly 3D island, water, trees, rocks, lighting and follow camera.
-- Keyboard controls (WASD / arrows), jump (Space), and touchscreen joystick + jump.
-- Three-minute survival round with a shrinking safe zone and win/lose states.
-- Responsive HUD and quick-match lobby.
+The TypeScript Colyseus server runs the simulation at 20 Hz. It validates and normalizes inputs; clients do not send position, survival or winner decisions. It owns movement, gravity, tile warnings and collapse, the shrinking safe zone, eliminations, countdown and results. Three.js renders snapshots and interpolates player positions. Six players share one room. Unexpected disconnects have a 20-second reconnection window; abandoned rooms are automatically disposed by Colyseus. The current server uses in-memory room state: restarts end games, and multiple instances require shared matchmaking/presence and coordinated code allocation.
 
-## Multiplayer status
+## Configuration
 
-The room-code UI is currently a visual placeholder. Network transport, authoritative host simulation, reconnects, and real multi-client player replication are not implemented yet. The next milestone is a host-authoritative room layer (WebSocket/managed realtime service), then synchronized movement, hazards, and round outcomes.
+- `PORT`: server listening port, default `2567`.
+- `VITE_SERVER_URL`: complete WebSocket server origin, e.g. `wss://game.example.com`. Vite embeds this at **build time**. Without it, the client uses the current host on port 2567, which is useful locally but usually unsuitable for production.
 
-## Stack
+Do not commit `.env` files or credentials. `.env.example` contains local examples.
 
-- Vite
-- Three.js
-- JavaScript modules
+## Deployment
+
+Deploy the server separately on a Node 22 host with WebSocket support, a public HTTPS/WSS endpoint, and a single long-running instance. For a container platform:
+
+```sh
+docker build -t chaos-island-server .
+docker run --rm -p 2567:2567 -e PORT=2567 chaos-island-server
+```
+
+Configure the platform's public HTTP proxy to forward both normal HTTP requests and WebSocket upgrades to the container's `PORT`. The root HTTP endpoint is a basic health check. TLS must be terminated by the hosting platform or reverse proxy. Keep one instance unless shared Colyseus infrastructure and room-code allocation are added.
+
+For GitHub Pages, set the repository Actions variable `VITE_SERVER_URL` to the server's public `wss://` origin, enable Pages with **GitHub Actions** as the source, then push to `main` or run the Deploy CHAOS ISLAND workflow. The existing Vite base path is `/CHAOS-ISLAND/`; change it if deploying at a different path. The workflow builds the static site and deploys `dist`. For another static host, run `VITE_SERVER_URL=wss://game.example.com npm ci` followed by `VITE_SERVER_URL=wss://game.example.com npm run build`, and serve `dist` at the configured base path. HTTPS pages require WSS, not WS.
+
+Neither the server nor the Pages site is deployed by these instructions. Verify the public endpoint, cross-origin room lookup, WebSocket upgrade, two-device play, reconnection, and the six-player match on the actual host before release.
+
+## Checks
+
+```sh
+npm run typecheck
+npm test
+npm run build
+```
+
+Current limitations: the simulation is a fixed-step approximation without latency compensation or persistence; room codes are private invitations, not passwords. Players can deliberately share codes. The renderer uses simplified terrain and no asset streaming. Network and mobile performance should be tested on target devices and networks.

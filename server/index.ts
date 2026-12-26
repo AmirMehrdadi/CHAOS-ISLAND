@@ -1,0 +1,26 @@
+import { createServer } from 'node:http';
+import { Server, Room, Client, matchMaker } from '@colyseus/core';
+import { WebSocketTransport } from '@colyseus/ws-transport';
+import { Game, STEP } from './game.js';
+
+const log=(event:string, details:Record<string,unknown>={})=>console.log(JSON.stringify({time:new Date().toISOString(),event,...details}));
+class IslandRoom extends Room {
+  maxClients=6; game=new Game(); rates=new Map<string,number>(); code='';
+  async onCreate() {
+    // Codes are looked up via matchmaking metadata, not client-supplied state.
+    const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    do { this.code=Array.from({length:6},()=>alphabet[Math.floor(Math.random()*alphabet.length)]).join(''); } while((await matchMaker.query({name:'island'})).some(r=>r.metadata?.code===this.code));
+    await this.setMetadata({code:this.code});
+    this.onMessage('input',(client,data)=>{const now=Date.now();if(now-(this.rates.get(client.sessionId)||0)<30)return;this.rates.set(client.sessionId,now);this.game.input(client.sessionId,data)});
+    this.onMessage('start',client=>{if(this.game.phase==='lobby'&&this.clients[0]?.sessionId===client.sessionId&&this.game.players.size>=2)this.game.begin()});
+    this.onMessage('rematch',client=>{const p=this.game.players.get(client.sessionId);if(this.game.phase!=='result'||!p)return;p.ready=true;const players=[...this.game.players.values()];if(players.length>=2&&players.every(p=>p.connected&&p.ready))this.game.begin()});
+    this.setSimulationInterval(()=>{this.game.tick();this.broadcast('snapshot',{...this.game.snapshot(),code:this.code,host:this.clients[0]?.sessionId})},STEP*1000);
+    log('room_created',{roomId:this.roomId,code:this.code});
+  }
+  onJoin(client:Client,options:{name?:unknown}) {if(this.game.phase!=='lobby')throw new Error('Round already started');const name=typeof options.name==='string'?options.name.trim().slice(0,16):'';this.game.add(client.sessionId,name||'PLAYER');log('player_joined',{roomId:this.roomId,sessionId:client.sessionId});}
+  async onLeave(client:Client,consented:boolean) {const p=this.game.players.get(client.sessionId);if(!p)return;p.connected=false;p.input={x:0,z:0,jump:false};if(!consented){try{await this.allowReconnection(client,20);p.connected=true;return}catch{}}
+    this.game.players.delete(client.sessionId);this.rates.delete(client.sessionId);if(this.game.phase==='countdown'&&this.game.players.size<2)this.game.phase='lobby';log('player_left',{roomId:this.roomId,sessionId:client.sessionId}); }
+  onDispose(){log('room_disposed',{roomId:this.roomId})}
+}
+const port=Number(process.env.PORT||2567);const http=createServer(async(req,res)=>{if(req.url?.startsWith('/room/')){const code=decodeURIComponent(req.url.slice(6)).toUpperCase();res.setHeader('Access-Control-Allow-Origin','*');res.setHeader('Content-Type','application/json');if(!/^[A-Z2-9]{6}$/.test(code)){res.writeHead(400);res.end('{}');return}const rooms=await matchMaker.query({name:'island'});res.end(JSON.stringify({roomId:rooms.find(r=>r.metadata?.code===code&&!r.locked)?.roomId||null}));return}res.writeHead(200,{'Content-Type':'text/plain'});res.end('CHAOS ISLAND server');});
+const server=new Server({transport:new WebSocketTransport({server:http})});server.define('island',IslandRoom);server.listen(port).then(()=>log('listening',{port})).catch(e=>{log('fatal',{error:String(e)});process.exit(1)});
