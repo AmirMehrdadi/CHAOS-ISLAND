@@ -23,6 +23,7 @@ for (const difficulty of difficulties) {
   let draws = 0;
   let suddenDeathScoreWins = 0;
   let eliminatedPlayers = 0;
+  const eliminationCauses = { beforeSuddenDeath: 0, duringSuddenDeath: 0 };
   const durations = [];
   const resultReasons = {};
 
@@ -45,7 +46,13 @@ for (const difficulty of difficulties) {
     else draws++;
     if (game.resultReason === 'sudden_death_score') suddenDeathScoreWins++;
     resultReasons[game.resultReason || 'unspecified'] = (resultReasons[game.resultReason || 'unspecified'] || 0) + 1;
-    for (const player of game.players.values()) if (!player.alive) eliminatedPlayers++;
+    for (const player of game.players.values()) {
+      if (!player.alive) {
+        eliminatedPlayers++;
+        if (player.eliminatedAt >= 180) eliminationCauses.duringSuddenDeath++;
+        else if (player.eliminatedAt >= 0) eliminationCauses.beforeSuddenDeath++;
+      }
+    }
   }
 
   durations.sort((a, b) => a - b);
@@ -64,6 +71,7 @@ for (const difficulty of difficulties) {
     minDurationSeconds: Number(durations[0].toFixed(2)),
     maxDurationSeconds: Number(durations[durations.length - 1].toFixed(2)),
     eliminatedPlayers,
+    eliminationCauses,
     resultReasons
   });
 }
