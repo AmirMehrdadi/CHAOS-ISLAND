@@ -16,7 +16,7 @@ function watch(room) {
   return tracker;
 }
 
-test('real clients: capacity, start, reconnection, elimination and rematch', { timeout: 45000 }, async t => {
+test('real clients: capacity, start, reconnection, elimination and rematch', { timeout: 65000 }, async t => {
   const socket = createServer();
   await new Promise(resolve => socket.listen(0, '127.0.0.1', resolve));
   const port = socket.address().port;
@@ -96,4 +96,13 @@ test('real clients: capacity, start, reconnection, elimination and rematch', { t
   );
   assert.equal(afterHostLeave.players[0].id, reconnected.sessionId);
   await reconnected.leave();
+
+  const expiryHost = await client.create('island', { name: 'Expiry Host' }); rooms.push(expiryHost);
+  const expiryHostState = watch(expiryHost);
+  await waitFor(() => expiryHostState.current, 'expiry room snapshot');
+  const expiryGuest = await client.joinById(expiryHost.id, { name: 'Expiry Guest' }); rooms.push(expiryGuest);
+  const expiredToken = expiryGuest.reconnectionToken;
+  expiryGuest.connection.close(4002);
+  await waitFor(() => expiryHostState.current?.players.length === 1, 'expired reconnect removed from room', 26000);
+  await assert.rejects(client.reconnect(expiredToken), 'expired reconnection token must not restore a stale session');
 });
