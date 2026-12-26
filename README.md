@@ -57,7 +57,7 @@ Current limitations: the simulation is a fixed-step approximation without latenc
 
 The multiplayer test starts a local server and opens real WebSocket connections, so it requires permission to listen on a loopback port. It covers room capacity, start, reconnection, an elimination, winner selection and a rematch.
 
-Solo bot simulations use deterministic seeds and run 100 rounds per difficulty by default. Run `npm run qa:simulate` to print the result summary. After 180 seconds, sudden death progressively shrinks the safe zone; if multiple players are eliminated in the same simulation step, the player with the longest stable-ground time wins. Exact stability ties remain draws.
+Solo bot simulations use deterministic seeds and run 100 rounds per difficulty by default. Run `npm run qa:simulate` to print the result summary. At 2:30, sudden death is announced and the safe zone contracts toward a protected five-tile final island at the center. The final island remains reachable and stable; players must dodge the rotating sweep and other hazards. A last survivor wins, eliminations in the same simulation step remain a true draw, and the 4:00 timeout is also a draw. No grounded-time or other survival-score tiebreak is used.
 
 ## Production dependency review
 
