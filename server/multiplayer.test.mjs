@@ -88,14 +88,14 @@ test('real clients: capacity, start, reconnection, elimination and rematch', { t
   await waitFor(() => hostState.current?.players.find(p=>p.id===host.sessionId)?.ready && hostState.current?.players.find(p=>p.id===guestId)?.ready, 'two rematch votes');
   assert.equal(hostState.current.phase,'result');
   await third.leave();
-  const restart = await waitFor(() => hostState.current?.phase === 'countdown' && hostState.current?.players.length===2, 'rematch starts after unready player leaves');
+  const restart = await waitFor(() => hostState.current?.phase === 'countdown' && hostState.current?.players.length===2 ? hostState.current : null, 'rematch starts after unready player leaves');
   assert.ok(restart.players.every(p=>p.alive && !p.ready));
 
   await host.leave();
   const afterHostLeave = await waitFor(
     () => reconnectState.current?.phase === 'lobby' &&
       reconnectState.current.players.length === 1 &&
-      reconnectState.current.host === reconnected.sessionId,
+      reconnectState.current.host === reconnected.sessionId ? reconnectState.current : null,
     'remaining guest becomes host and returns to lobby'
   );
   assert.equal(afterHostLeave.players[0].id, reconnected.sessionId);
