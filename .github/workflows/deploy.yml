@@ -32,7 +32,7 @@ jobs:
         run: npm run typecheck
       - name: Test
         run: npm test
-      - name: Seeded bot simulation (100 seeds per difficulty)
+      - name: Seeded strategy simulation (100 seeds per difficulty and strategy)
         if: github.event_name == 'pull_request'
         run: npm run qa:simulate
       - name: Build
