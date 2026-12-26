@@ -9,7 +9,7 @@ import { createAudio } from './audio.js';
 import { createWorld, createCollapseEffects } from './world.js';
 
 const root=document.querySelector('#game');
-root.innerHTML=`<div id="count" class="hidden"></div><div class="hud"><div class="top"><div><div class="brand">CHAOS<span> ISLAND</span></div><div class="eyebrow">LAST ONE STANDING</div></div><div class="stats"><button class="pill sound" id="mute" aria-pressed="false">SOUND ON</button><div class="pill">SURVIVORS <b id="survivors">0</b></div><div class="pill">TIME <b id="clock">04:00</b></div></div></div><div class="bottom"><div><div class="status" id="phase">FIND YOUR FRIENDS</div><div class="hint">WASD / ARROWS to move · SPACE to jump<br>Stay inside the safe zone.</div></div><div class="pill" id="roomlabel">PRIVATE ROOM</div></div></div>
+root.innerHTML=`<div id="count" class="hidden"></div><div class="hud"><div class="top"><div><div class="brand">CHAOS<span> ISLAND</span></div><div class="eyebrow">LAST ONE STANDING</div></div><div class="stats"><button class="pill sound" id="mute" aria-pressed="false">SOUND ON</button><div class="pill">SURVIVORS <b id="survivors">0</b></div><div class="pill">TIME <b id="clock">04:00</b></div></div></div><div class="bottom"><div><div class="status" id="phase">FIND YOUR FRIENDS</div><div class="hint">WASD / ARROWS to move · SPACE to jump<br>Stay inside the safe zone.</div></div><div class="pill" id="roomlabel">PRIVATE ROOM</div><button class="pill sound hidden" id="leave" type="button">LEAVE MATCH</button></div></div>
 <div class="panel" id="lobby">
 <div class="eyebrow">LAST ONE STANDING</div><h1>CHAOS<br><em>ISLAND</em></h1>
 <p>Jump the sweep, dodge falling rocks and stay inside the shrinking ring.</p>
@@ -72,6 +72,13 @@ function avatar(p) {
 let room=null,state=null,previousPhase='',wasGone=new Set(),wasWarn=new Set(),shake=0,muted=false;
 const endpoint=import.meta.env.VITE_SERVER_URL || `${location.protocol==='https:'?'wss':'ws'}://${location.hostname}:2567`;
 const client=new Client(endpoint);
+let connectionState='idle',connectionAttempt=0,leaving=false;
+function setConnectionState(next,message=''){
+  connectionState=next;
+  const busy=next==='connecting';
+  $('#host').disabled=busy;$('#join').disabled=busy;
+  if(message)$('#error').textContent=message;
+}
 const audio=createAudio();
 const drawHazards=hazardView(scene);
 // Use the same tile renderer for the lobby preview and live snapshots.
@@ -80,8 +87,76 @@ room={sessionId:'preview'};
 renderState();
 room=null;
 state=null;
-async function connect(create){if(!renderer){$('#error').textContent='3D graphics are unavailable. Enable WebGL/WebGL2 and reload.';return}audio.unlock();$('#error').textContent='Connecting…';try{const name=$('#name').value.trim().slice(0,16);if(create)room=await client.create('island',{name});else {const code=$('#roomcode').value.trim().toUpperCase();if(!/^[A-Z2-9]{6}$/.test(code))throw Error('Enter a valid six-character room code');const url=endpoint.replace(/^ws/,'http').replace(/\/$/,'');const response=await fetch(`${url}/room/${encodeURIComponent(code)}`);const result=await response.json();if(!result.roomId)throw Error('Room not found or full');room=await client.joinById(result.roomId,{name});}bindRoom();}catch(e){$('#error').textContent=e.message||'Could not connect to server.'}}
-function bindRoom(){camera.lookAt(0,0,0);show('#lobby',false);room.onMessage('snapshot',snapshot=>{state=snapshot;renderState()});room.onLeave(async code=>{if(code===1000){location.reload();return}$('#phase').textContent='CONNECTION LOST · RECONNECTING';try{room=await client.reconnect(room.reconnectionToken);bindRoom()}catch{show('#lobby',true);show('#waiting',false);show('#result',false);$('#error').textContent='Connection lost. Please join again.'}});room.onError((code,message)=>{$('#error').textContent=message||`Connection error ${code}`});}
+async function connect(create){
+  if(connectionState==='connecting')return;
+  if(!renderer){$('#error').textContent='3D graphics are unavailable. Enable WebGL/WebGL2 and reload.';return}
+  const attempt=++connectionAttempt;
+  setConnectionState('connecting','Connecting…');
+  audio.unlock();
+  const pending=(async()=>{
+    const name=$('#name').value.trim().slice(0,16);
+    if(create)return await client.create('island',{name});
+    const code=$('#roomcode').value.trim().toUpperCase();
+    if(!/^[A-Z2-9]{6}$/.test(code))throw Error('Enter a valid six-character room code');
+    const url=endpoint.replace(/^ws/,'http').replace(/\/$/,'');
+    const response=await fetch(`${url}/room/${encodeURIComponent(code)}`);
+    if(!response.ok)throw Error('Could not look up that room. Try again.');
+    const result=await response.json();
+    if(!result.roomId)throw Error('Room not found or full');
+    return await client.joinById(result.roomId,{name});
+  })();
+  const guarded=pending.then(async joined=>{
+    if(attempt!==connectionAttempt){try{await joined.leave()}catch{};throw Error('Connection cancelled');}
+    return joined;
+  });
+  let timeout;
+  try{
+    const joined=await Promise.race([guarded,new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('Connection timed out. Check your network and try again.')),15000)})]);
+    if(attempt!==connectionAttempt){try{await joined.leave()}catch{};return}
+    room=joined;setConnectionState('connected');bindRoom();
+  }catch(e){
+    if(attempt!==connectionAttempt)return;
+    connectionAttempt++;
+    setConnectionState('failed',e.message||'Could not connect to server. Try again.');
+    room=null;
+  }finally{clearTimeout(timeout)}
+}
+function bindRoom(){
+  camera.lookAt(0,0,0);show('#lobby',false);
+  const boundRoom=room;
+  boundRoom.onMessage('snapshot',snapshot=>{if(room!==boundRoom)return;state=snapshot;renderState()});
+  boundRoom.onLeave(async code=>{
+    if(leaving||room!==boundRoom)return;
+    if(code===1000){await returnToMenu();return}
+    setConnectionState('reconnecting','Connection lost · attempting to reconnect…');
+    const token=boundRoom.reconnectionToken;
+    let timeout;
+    try{
+      const reconnected=await Promise.race([client.reconnect(token),new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('Reconnect timed out')),20000)})]);
+      if(room!==boundRoom){try{await reconnected.leave()}catch{};return}
+      room=reconnected;setConnectionState('connected');bindRoom();
+    }catch{
+      if(room!==boundRoom)return;
+      room=null;state=null;connectionAttempt++;setConnectionState('failed','Connection could not be restored. Please reconnect.');
+      show('#lobby',true);show('#waiting',false);show('#result',false);show('#controls',false);show('#leave',false);
+      for(const key in keys)keys[key]=false;jump=false;joy={x:0,y:0};
+    }finally{clearTimeout(timeout)}
+  });
+  boundRoom.onError((code,message)=>{$('#error').textContent=message||`Connection error ${code}`});
+}
+async function returnToMenu(){
+  const current=room;
+  if(current&&current.sessionId!=='preview'){
+    leaving=true;
+    try{if(current.sessionId==='solo-player')current.close();else await current.leave()}catch{}
+  }
+  room=null;state=null;previousPhase='';rosterKey='';connectionAttempt++;setConnectionState('idle');
+  for(const key in keys)keys[key]=false;jump=false;joy={x:0,y:0};
+  state={...new Game().snapshot(),phase:'preview',code:'',host:''};room={sessionId:'preview'};renderState();room=null;state=null;
+  show('#lobby',true);show('#leave',false);show('#waiting',false);show('#result',false);show('#controls',false);menu('modes');
+  leaving=false;
+}
+$('#leave').onclick=returnToMenu;
 const inviteCode = new URLSearchParams(location.search).get('room');
 if (inviteCode && /^[A-Z2-9]{6}$/.test(inviteCode.toUpperCase())) $('#roomcode').value = inviteCode.toUpperCase();
 $('#mute').onclick=()=>{muted=!muted;audio.setMuted(muted);$('#mute').textContent=muted?'SOUND OFF':'SOUND ON';$('#mute').setAttribute('aria-pressed',String(muted));};
@@ -104,7 +179,7 @@ $('#difficulty').onchange=()=>{
 $('#difficulty').onchange();
 $('#chooseSolo').onclick=()=>menu('soloMenu');
 $('#friends').onclick=()=>menu('online');
-$('#back').onclick=()=>menu('modes');
+$('#back').onclick=()=>{if(connectionState==='connecting'){connectionAttempt++;setConnectionState('idle','Connection cancelled.')}menu('modes')};
 if($('#roomcode').value)menu('online');
 $('#ready').onclick=()=>room.send('ready');
 let rosterKey='';
@@ -126,14 +201,14 @@ function renderState(){if(!state)return;const {players,tiles,phase}=state;show('
 show('#count',phase==='countdown'&&state.countdown<=3);
 $('#count').textContent=Math.max(1,Math.ceil(state.countdown));
 $('#result').classList.toggle('won',phase==='result'&&state.winner===room.sessionId);
-show('#result',phase==='result');show('#controls',phase==='playing'&&players.some(p=>p.id===room.sessionId&&p.alive));if(previousPhase!==phase)$('#inviteFeedback').textContent='';$('#code').textContent=state.solo?$('#difficulty').value:state.code;$('#roomlabel').textContent=phase==='preview'?'PRIVATE ROOM':state.solo?'SOLO · 3 BOTS':'ROOM '+state.code;const local=players.find(p=>p.id===room.sessionId);
+show('#result',phase==='result');show('#controls',phase==='playing'&&players.some(p=>p.id===room.sessionId&&p.alive));show('#leave',!!room&&room.sessionId!=='preview'&&phase!=='preview');if(previousPhase!==phase)$('#inviteFeedback').textContent='';$('#code').textContent=state.solo?$('#difficulty').value:state.code;$('#roomlabel').textContent=phase==='preview'?'PRIVATE ROOM':state.solo?'SOLO · 3 BOTS':'ROOM '+state.code;const local=players.find(p=>p.id===room.sessionId);
 const canStart=players.length>=2&&players.every(p=>p.connected&&(p.id===state.host||p.ready));
 if(phase==='lobby')roster(players,state.host);
 show('#roster',phase==='lobby');
 show('#ready',phase==='lobby'&&state.host!==room.sessionId);
 $('#ready').textContent=local?.ready?'CANCEL READY':'READY';
-$('#again').disabled=!!local?.ready;
-$('#again').textContent=local?.ready?'WAITING FOR FRIENDS…':'REMATCH';
+$('#again').disabled=false;
+$('#again').textContent=local?.ready?'CANCEL REMATCH':'REMATCH';
 $('#waitingLabel').textContent=state.solo?'SOLO MATCH':'PRIVATE ROOM';$('#shareHint').style.display=state.solo?'none':'';$('#copyInvite').style.display=state.solo?'none':'';$('#waitingStatus').textContent=phase==='countdown'?`Starting in ${Math.max(1,Math.ceil(state.countdown))}…`:players.length<2?'Waiting for at least 2 players':state.host===room.sessionId?canStart?'Ready to start':'Waiting for players to ready up':'Waiting for host to start';$('#start').style.display=phase==='lobby'&&state.host===room.sessionId?'':'none';$('#start').disabled=!canStart;$('#survivors').textContent=players.filter(p=>p.alive).length;const left=Math.max(0,240-state.elapsed);$('#clock').textContent=`${String(Math.floor(left/60)).padStart(2,'0')}:${String(Math.floor(left%60)).padStart(2,'0')}`;$('#phase').textContent=phase==='preview'?'FIND YOUR FRIENDS':phase==='playing'?'SURVIVE THE COLLAPSE':phase.toUpperCase();ring.scale.setScalar(state.zone/11);
 if(phase==='result'){$('#resultTitle').textContent=state.winner===room.sessionId?'YOU SURVIVED':state.winner?'ELIMINATED':'DRAW';const winner=players.find(p=>p.id===state.winner);$('#resultText').textContent=winner?`${winner.name} is the last one standing.`:players.some(p=>p.alive)?'Time is up. Survivors share a draw.':'The island claimed everyone.';$('#readyStatus').textContent=state.solo?'':`${players.filter(p=>p.ready).length}/${players.length} ready`;}
 if(phase==='result'&&previousPhase!=='result')audio.play(state.winner===room.sessionId?'victory':'defeat');
