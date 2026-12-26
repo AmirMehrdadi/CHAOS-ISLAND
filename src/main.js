@@ -159,7 +159,7 @@ function bindRoom(){
 async function returnToMenu(){
   const current=room;
   if(current&&current.sessionId!=='preview'){
-    leaving=true;
+    leaving=true;setConnectionState('leaving');
     try{if(current.sessionId==='solo-player')current.close();else await current.leave()}catch{}
   }
   room=null;state=null;previousPhase='';rosterKey='';connectionAttempt++;setConnectionState('idle');
