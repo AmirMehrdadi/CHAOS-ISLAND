@@ -51,7 +51,22 @@ function blockGraphics(message){
   for(const selector of ['#chooseSolo','#friends','#solo','#host','#join'])$(selector).disabled=true;
   $('#error').textContent=message;
 }
-try{renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(quality);renderer.setSize(innerWidth,innerHeight);renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;root.prepend(renderer.domElement);renderer.domElement.addEventListener('webglcontextlost',event=>{event.preventDefault();renderer=null;blockGraphics('3D graphics stopped unexpectedly. Refresh the page after enabling WebGL/WebGL2. The match has been paused.');});}
+try{renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(quality);renderer.setSize(innerWidth,innerHeight);renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;root.prepend(renderer.domElement);const canvas=renderer.domElement;
+  const activeRenderer=renderer;
+  canvas.addEventListener('webglcontextlost',event=>{
+    event.preventDefault();
+    renderer=null;
+    blockGraphics('Graphics interrupted. Waiting for recovery. Online matches continue.');
+  });
+  canvas.addEventListener('webglcontextrestored',()=>{
+    renderer=activeRenderer;
+    renderer.setSize(innerWidth,innerHeight);
+    graphicsNotice?.remove();
+    graphicsNotice=null;
+    $('#error').textContent='';
+    for(const id of ['chooseSolo','friends','solo','host','join'])$('#'+id).disabled=false;
+  });
+}
 catch(error){rendererError=error;blockGraphics('3D graphics are unavailable in this browser. Enable WebGL/WebGL2 or try a supported, up-to-date browser. The match cannot start on this device.');}
 scene.add(new THREE.HemisphereLight('#d9fff0','#315b50',2.1));const sun=new THREE.DirectionalLight('#fff0c7',3.2);sun.position.set(-12,22,10);scene.add(sun);
 const mat=c=>new THREE.MeshStandardMaterial({color:c,roughness:.8});const grass=mat('#68a86e'),sand=mat('#e6c982'),rock=mat('#647d78'),leaf=mat('#236b54'),trunk=mat('#79563a');
@@ -103,6 +118,15 @@ function setConnectionState(next,message=''){
   const busy=next==='connecting';
   $('#host').disabled=busy;$('#join').disabled=busy;
   if(message)$('#error').textContent=message;
+  let notice=document.querySelector('#connectionNotice');
+  if(!notice){
+    notice=document.createElement('div');
+    notice.id='connectionNotice';
+    notice.setAttribute('role','status');
+    root.append(notice);
+  }
+  notice.hidden=next!=='reconnecting';
+  notice.textContent=message;
 }
 const audio=createAudio();
 const drawHazards=hazardView(scene);
@@ -138,7 +162,7 @@ async function connect(create){
   try{
     const joined=await Promise.race([guarded,new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('Connection timed out. Check your network and try again.')),15000)})]);
     if(attempt!==connectionAttempt){try{await joined.leave()}catch{};return}
-    room=joined;setConnectionState('connected');bindRoom();
+    rememberMatch();room=joined;setConnectionState('connected');bindRoom();
   }catch(e){
     if(attempt!==connectionAttempt)return;
     connectionAttempt++;
@@ -158,27 +182,40 @@ function bindRoom(){
     const token=boundRoom.reconnectionToken;
     let timeout;
     try{
-      const reconnectPending=client.reconnect(token).then(async reconnected=>{
-        if(room!==boundRoom){try{await reconnected.leave()}catch{};throw Error('Reconnect attempt became stale');}
+      const retry=async()=>{
+        for(let delay=250;room===boundRoom&&!leaving;delay=Math.min(2000,delay*2)){
+          try{return await client.reconnect(token)}
+          catch{await new Promise(resolve=>setTimeout(resolve,delay))}
+        }
+        throw Error('Cancelled');
+      };
+      const reconnectPending=retry().then(async reconnected=>{
+        if(room!==boundRoom||leaving){try{await reconnected.leave()}catch{};throw Error('Reconnect attempt became stale');}
         return reconnected;
       });
       const reconnected=await Promise.race([reconnectPending,new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('Reconnect timed out')),20000)})]);
-      if(room!==boundRoom){try{await reconnected.leave()}catch{};return}
+      if(room!==boundRoom||leaving){try{await reconnected.leave()}catch{};return}
       room=reconnected;setConnectionState('connected');bindRoom();
     }catch{
       if(room!==boundRoom)return;
-      room=null;state=null;previousPhase='';rosterKey='';connectionAttempt++;setConnectionState('failed','Connection could not be restored. Please reconnect.');
+      await returnToMenu();setConnectionState('failed','Connection could not be restored. Please reconnect.');
       show('#lobby',true);show('#waiting',false);show('#result',false);show('#controls',false);show('#leave',false);
       for(const key in keys)keys[key]=false;jump=false;joy={x:0,y:0};
     }finally{clearTimeout(timeout)}
   });
   boundRoom.onError((code,message)=>{$('#error').textContent=message||`Connection error ${code}`});
 }
+function rememberMatch(){
+  if(!history.state?.islandMatch)history.pushState({islandMatch:true},'');
+}
+addEventListener('popstate',()=>{if(room&&!leaving)void returnToMenu()});
 async function returnToMenu(){
+  if(leaving)return;
+  if(history.state?.islandMatch)history.replaceState(null,'');
   const current=room;
   if(current&&current.sessionId!=='preview'){
     leaving=true;setConnectionState('leaving');
-    try{if(current.sessionId==='solo-player')current.close();else await current.leave()}catch{}
+    try{if(current.sessionId==='solo-player')current.close();else await Promise.race([current.leave(),new Promise(resolve=>setTimeout(resolve,1500))])}catch{}
   }
   room=null;state=null;previousPhase='';rosterKey='';connectionAttempt++;setConnectionState('idle');
   for(const key in keys)keys[key]=false;jump=false;joy={x:0,y:0};
@@ -226,7 +263,7 @@ function roster(players,host){
     return row;
   }));
 }
-$('#solo').onclick=()=>{if(!renderer){$('#error').textContent='3D graphics are unavailable. Enable WebGL/WebGL2 and reload.';return}camera.lookAt(0,0,0);audio.unlock();show('#lobby',false);motion=new Motion();room=createSolo($('#name').value.trim().slice(0,16), snapshot=>{receive(snapshot)},$('#difficulty').value);};
+$('#solo').onclick=()=>{if(!renderer){$('#error').textContent='3D graphics are unavailable. Enable WebGL/WebGL2 and reload.';return}camera.lookAt(0,0,0);audio.unlock();show('#lobby',false);rememberMatch();motion=new Motion();room=createSolo($('#name').value.trim().slice(0,16), snapshot=>{receive(snapshot)},$('#difficulty').value);};
 $('#host').onclick=()=>connect(true);$('#join').onclick=()=>connect(false);$('#copyInvite').onclick=async()=>{const url=new URL(location.href);url.searchParams.set('room',state.code);try{await navigator.clipboard.writeText(url.href);$('#inviteFeedback').textContent='Invite link copied';}catch{$('#inviteFeedback').textContent=url.href}};$('#start').onclick=()=>room?.send('start');$('#again').onclick=()=>room?.send('rematch');
 $('#watch').onchange=e=>{watching=e.target.value};
 function renderState(){if(!state)return;const {players,tiles,phase}=state;show('#waiting',phase==='lobby'||(phase==='countdown'&&state.countdown>3));
@@ -290,7 +327,7 @@ function controls(){
 }
 let lastSent=performance.now();
 setInterval(()=>{
-  if(room&&state?.phase==='playing'){
+  if(room&&state?.phase==='playing'&&connectionState!=='reconnecting'&&!leaving){
     lastSent=performance.now();
     room.send('input',motion.submit(controls()));
     jump=false;
