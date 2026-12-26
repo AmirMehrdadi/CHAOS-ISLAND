@@ -46,10 +46,13 @@ test('QA-07: every outer final-island tile has a jump-reachable route to the cen
       `center reachable from ${tile.id}`);
     const route=new Game(()=>.5);
     const player=route.add('runner','Runner');
+    const watcher=route.add('watcher','Watcher');
     route.phase='playing';route.elapsed=181;route.zone=2.2;
     route.finalIslandCollapseStarted=true;route.finalIslandIndex=5;route.nextEvent=300;
-    for(const candidate of route.tiles)candidate.status=(candidate.id===tile.id||candidate.id==='0,0')?'solid':'gone';
+    const oppositeId=tile.x?`${-tile.x/2},0`:`0,${-tile.z/2}`;
+    for(const candidate of route.tiles)candidate.status=(candidate.id===tile.id||candidate.id==='0,0'||candidate.id===oppositeId)?'solid':'gone';
     player.x=tile.x;player.z=tile.z;player.y=0;player.vy=0;player.grounded=true;
+    watcher.x=-tile.x;watcher.z=-tile.z;watcher.y=0;watcher.vy=0;watcher.grounded=true;
     const dx=-Math.sign(tile.x),dz=-Math.sign(tile.z);
     for(let step=0;step<7;step++){route.input('runner',{x:dx,z:dz,jump:step===0});route.tick();}
     for(let step=0;step<12;step++){route.input('runner',{x:0,z:0,jump:false});route.tick();}
