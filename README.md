@@ -1,6 +1,6 @@
 # CHAOS ISLAND
 
-A real-time, private-room island survival game for 2–6 people. Players move and jump across a collapsing island; the last survivor wins. There are no bots.
+A real-time, private-room island survival game for 2–6 people. Players move and jump across a collapsing island; the last survivor wins. Solo mode includes three AI opponents across four difficulty levels.
 
 ## Local development
 
@@ -56,6 +56,8 @@ npm run build
 Current limitations: the simulation is a fixed-step approximation without latency compensation or persistence; room codes are private invitations, not passwords. Players can deliberately share codes. The renderer uses simplified terrain and no asset streaming. Network and mobile performance should be tested on target devices and networks.
 
 The multiplayer test starts a local server and opens real WebSocket connections, so it requires permission to listen on a loopback port. It covers room capacity, start, reconnection, an elimination, winner selection and a rematch.
+
+Solo bot simulations use deterministic seeds and run 100 rounds per difficulty by default. Run `npm run qa:simulate` to print the result summary. After 180 seconds, sudden death progressively shrinks the safe zone; if multiple players are eliminated in the same simulation step, the player with the longest stable-ground time wins. Exact stability ties remain draws.
 
 ## Production dependency review
 
