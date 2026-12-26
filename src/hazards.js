@@ -1,0 +1,63 @@
+import * as THREE from 'three';
+
+export function hazardView(scene) {
+  function mesh(geometry,color) {
+    const object=new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({color}));
+    scene.add(object);
+    object.visible=false;
+    return object;
+  }
+  const rotor=mesh(new THREE.BoxGeometry(10,.25,.48),'#ea5038');
+  const raft=mesh(new THREE.BoxGeometry(2.9,.26,1.3),'#ab6938');
+  const wave=mesh(new THREE.CylinderGeometry(.87,.87,22,12),'#38dcef');
+  wave.rotation.z=Math.PI/2;
+  const rocks=Array.from({length:3},()=>mesh(new THREE.DodecahedronGeometry(.8),'#514653'));
+  const wind=mesh(new THREE.BoxGeometry(1,.035,.06),'#edffff');
+  const gusts=Array.from({length:12},()=>wind.clone());
+  scene.add(...gusts);
+  const zoneShadow=new THREE.CircleGeometry(.52,16);
+  const shade=new THREE.MeshBasicMaterial({color:'#102936',transparent:true,opacity:.32,depthWrite:false});
+  return function draw(state,avatars) {
+    const {elapsed,zone,hazard,tiles,phase}=state;
+    const playing=phase==='playing';
+    rotor.visible=playing && (state.rotating || (elapsed>20 && elapsed<=24));
+    rotor.position.y=.17;
+    rotor.rotation.y=-state.sweep;
+    rotor.scale.x=Math.min(5,zone)/5;
+    raft.visible=playing;
+    raft.position.set(state.bridge,-.12,0);
+    const remaining=hazard ? hazard.start-elapsed : 0;
+    wave.visible=hazard?.kind==='wave' && remaining>-.5;
+    if(wave.visible){
+      const edge=Math.max(...tiles.filter(t=>hazard.targets.includes(t.id)).map(t=>t.z*hazard.direction));
+      wave.position.set(0,-.55,hazard.direction*(edge+remaining*2));
+    }
+    rocks.forEach((rock,i)=>{
+      const tile=tiles.find(t=>t.id===hazard?.targets[i]);
+      rock.visible=hazard?.kind==='rocks' && !!tile && remaining>-.3;
+      if(rock.visible) rock.position.set(tile.x,Math.min(6,remaining*8),tile.z);
+    });
+    gusts.forEach((line,i)=>{
+      line.visible=hazard?.kind==='wind';
+      if(line.visible) line.position.set(hazard.direction*((elapsed*12+i*3)%20-10),1,i*1.6-9);
+    });
+    for(const avatar of avatars.values()){
+      const p=avatar.userData.target;
+      if(!avatar.userData.shadow){
+        const shadow=new THREE.Mesh(zoneShadow,shade);
+        shadow.rotation.x=-Math.PI/2;
+        scene.add(shadow);
+        avatar.userData.shadow=shadow;
+      }
+      const shadow=avatar.userData.shadow;
+      shadow.visible=p.alive && p.y>=0;
+      shadow.position.set(p.x,.025,p.z);
+      shadow.scale.setScalar(1/(1+Math.max(0,p.y)*.4));
+    }
+    if(!playing) return '';
+    if(!hazard) return rotor.visible?'JUMP THE RED BAR':'SURVIVE THE COLLAPSE';
+    const cue=hazard.kind==='wind' ? (hazard.direction>0?'WIND →':'← WIND') :
+      hazard.kind==='wave'?'TIDAL WAVE · LEAVE ORANGE TILES':'FALLING ROCKS · LEAVE ORANGE TILES';
+    return remaining>0 ? cue+' · '+Math.ceil(remaining) : cue;
+  };
+}

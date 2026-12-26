@@ -47,6 +47,14 @@ export function updateBots(game, bots) {
     const dx = target.x - bot.x, dz = target.z - bot.z;
     const distance = Math.hypot(dx, dz);
     const moving = distance > 0.35;
-    game.input(id, { x: moving ? dx / distance : 0, z: moving ? dz / distance : 0, jump: moving && bot.grounded && (!under || under.status === 'warning') });
+    const gust = game.hazard?.kind === 'wind' && game.elapsed >= game.hazard.start;
+    const crossing = game.elapsed > 24 && !game.hazard &&
+      Math.abs(bot.z*Math.cos(game.sweep)-bot.x*Math.sin(game.sweep)) < .65 &&
+      Math.hypot(bot.x,bot.z)<5;
+    game.input(id, {
+      x: (moving ? dx / distance : 0) - (gust ? game.hazard.direction * .4 : 0),
+      z: moving ? dz / distance : 0,
+      jump: bot.grounded && (crossing || !under || under.status === 'warning')
+    });
   });
 }

@@ -29,11 +29,22 @@ export function createWorld(scene) {
 export function createCollapseEffects(scene) {
   const debrisGeo=new THREE.BoxGeometry(1,1,1), debrisMat=new THREE.MeshStandardMaterial({color:'#d7bb80',roughness:1});
   const dustGeo=new THREE.SphereGeometry(1,6,4), dustMat=new THREE.MeshBasicMaterial({color:'#f5e1b5',transparent:true,opacity:.42,depthWrite:false});
+  const splash=new THREE.MeshBasicMaterial({color:'#d6ffff'});
   const fragments=[];
   function burst(x,z) {
     if(fragments.length>72)return;
     for(let i=0;i<5;i++){const mesh=new THREE.Mesh(i<3?debrisGeo:dustGeo,i<3?debrisMat:dustMat);const size=i<3?.25+Math.random()*.25:.28+Math.random()*.28;mesh.scale.setScalar(size);mesh.position.set(x+(Math.random()-.5),-.1,z+(Math.random()-.5));scene.add(mesh);fragments.push({mesh,vx:(Math.random()-.5)*2,vy:1+Math.random()*2,vz:(Math.random()-.5)*2,life:1.2})}
   }
-  function update(dt){for(let i=fragments.length-1;i>=0;i--){const f=fragments[i];f.life-=dt;f.vy-=8*dt;f.mesh.position.x+=f.vx*dt;f.mesh.position.y+=f.vy*dt;f.mesh.position.z+=f.vz*dt;f.mesh.rotation.x+=dt*2;f.mesh.rotation.z+=dt;if(f.life<=0||f.mesh.position.y< -1.9){scene.remove(f.mesh);fragments.splice(i,1)}}}
+  function update(dt){for(let i=fragments.length-1;i>=0;i--){const f=fragments[i];f.life-=dt;f.vy-=8*dt;f.mesh.position.x+=f.vx*dt;f.mesh.position.y+=f.vy*dt;f.mesh.position.z+=f.vz*dt;f.mesh.rotation.x+=dt*2;f.mesh.rotation.z+=dt;if(f.life<=0||f.mesh.position.y< -1.9){if(f.mesh.geometry===debrisGeo){
+  f.mesh.geometry=dustGeo;
+  f.mesh.material=splash;
+  f.mesh.position.y=-1.7;
+  f.mesh.scale.set(.12,.4,.12);
+  f.life=.28;
+  f.vy=2.2;
+}else{
+  scene.remove(f.mesh);
+  fragments.splice(i,1);
+}}}}
   return {burst,update};
 }

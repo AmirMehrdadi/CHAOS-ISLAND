@@ -1,3 +1,4 @@
+import { hazardView } from './hazards.js';
 import { Game } from '../server/game.ts';
 import * as THREE from 'three';
 import { Client } from 'colyseus.js';
@@ -58,6 +59,7 @@ let room=null,state=null,previousPhase='',wasGone=new Set(),wasWarn=new Set(),sh
 const endpoint=import.meta.env.VITE_SERVER_URL || `${location.protocol==='https:'?'wss':'ws'}://${location.hostname}:2567`;
 const client=new Client(endpoint);
 const audio=createAudio();
+const drawHazards=hazardView(scene);
 // Use the same tile renderer for the lobby preview and live snapshots.
 state={...new Game().snapshot(),phase:'preview',code:'',host:''};
 room={sessionId:'preview'};
@@ -79,7 +81,7 @@ show('#result',phase==='result');show('#controls',phase==='playing');$('#code').
 if(phase==='result'){$('#resultTitle').textContent=state.winner===room.sessionId?'YOU SURVIVED':state.winner?'YOU FELL OFF':'DRAW';const winner=players.find(p=>p.id===state.winner);$('#resultText').textContent=winner?`${winner.name} is the last one standing.`:players.some(p=>p.alive)?'Time is up. Survivors share a draw.':'The island claimed everyone.';$('#readyStatus').textContent=state.solo?'':`${players.filter(p=>p.ready).length}/${players.length} ready`;}
 if(phase==='result'&&previousPhase!=='result')audio.play(state.winner===room.sessionId?'victory':'defeat');
 if(phase==='countdown'&&previousPhase!=='countdown'){wasGone.clear();wasWarn.clear()}previousPhase=phase;
-const ids=new Set(players.map(p=>p.id));for(const [id,g] of avatars)if(!ids.has(id)){scene.remove(g);
+const ids=new Set(players.map(p=>p.id));for(const [id,g] of avatars)if(!ids.has(id)){scene.remove(g);if(g.userData.shadow)scene.remove(g.userData.shadow);
 g.traverse(part=>{
   if(part.isMesh) part.geometry.dispose();
   part.material?.map?.dispose();
@@ -87,6 +89,9 @@ g.traverse(part=>{
 });
 avatars.delete(id)}for(const p of players){let g=avatars.get(p.id);if(!g){g=avatar(p);avatars.set(p.id,g)}const old=g.userData.target;if(p.id===room.sessionId){for(const event of playerFeedback(old,p)){if(event==='jump')audio.play('jump');if(event==='land')audio.play('land');if(event==='eliminated'){audio.play('eliminated');shake=.5}}}g.userData.target=p;g.visible=p.alive||p.y>-8}
 for(const t of tiles){let m=tileMeshes.get(t.id);if(!m){m=new THREE.Mesh(tileGeo,[sand,sand,grass,sand,sand,sand]);m.position.set(t.x,-.6,t.z);const crack=new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-.7,.606,-.55),new THREE.Vector3(-.15,.606,-.12),new THREE.Vector3(-.15,.606,-.12),new THREE.Vector3(.05,.606,.22),new THREE.Vector3(.05,.606,.22),new THREE.Vector3(.7,.606,.6),new THREE.Vector3(.05,.606,.22),new THREE.Vector3(.5,.606,-.3)]),new THREE.LineBasicMaterial({color:'#663f2c'}));crack.visible=false;m.add(crack);m.userData.crack=crack;scene.add(m);tileMeshes.set(t.id,m)}m.visible=t.status!=='gone';m.userData.crack.visible=t.status==='warning';m.userData.warning=t.status==='warning';m.material=t.status==='warning'?tileWarn:[sand,sand,grass,sand,sand,sand];if(phase==='playing'&&t.status==='warning'&&!wasWarn.has(t.id)){wasWarn.add(t.id);audio.play('warning')}if(phase==='playing'&&t.status==='gone'&&!wasGone.has(t.id)){wasGone.add(t.id);effects.burst(t.x,t.z);audio.play('collapse');shake=.3}}
+const cue=drawHazards(state,avatars);
+if(cue) $('#phase').textContent=cue;
+
 }
 const keys={};let joy={x:0,y:0},jump=false;addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.code==='Space'&&!e.repeat){e.preventDefault();jump=true}});addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);addEventListener('blur',()=>{for(const k in keys)keys[k]=false;joy={x:0,y:0}});$('#jump').addEventListener('pointerdown',e=>{e.preventDefault();jump=true});const stick=$('#stick');function moveStick(e){const r=stick.getBoundingClientRect(),x=e.clientX-r.left-r.width/2,y=e.clientY-r.top-r.height/2,m=Math.max(1,Math.hypot(x,y));joy={x:x/m*Math.min(1,m/48),y:y/m*Math.min(1,m/48)}}stick.addEventListener('pointerdown',e=>{stick.setPointerCapture(e.pointerId);moveStick(e)});stick.addEventListener('pointermove',e=>{if(stick.hasPointerCapture(e.pointerId))moveStick(e)});for(const event of ['pointerup','pointercancel','lostpointercapture'])stick.addEventListener(event,()=>joy={x:0,y:0});
 setInterval(()=>{if(room&&state?.phase==='playing'){room.send('input',{x:(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+joy.x,z:(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0)+joy.y,jump});jump=false}},50);

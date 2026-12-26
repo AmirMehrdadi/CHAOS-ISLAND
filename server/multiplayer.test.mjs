@@ -16,7 +16,7 @@ function watch(room) {
   return tracker;
 }
 
-test('real clients: capacity, start, reconnection, elimination and rematch', { timeout: 30000 }, async t => {
+test('real clients: capacity, start, reconnection, elimination and rematch', { timeout: 45000 }, async t => {
   const socket = createServer();
   await new Promise(resolve => socket.listen(0, '127.0.0.1', resolve));
   const port = socket.address().port;
@@ -50,6 +50,8 @@ test('real clients: capacity, start, reconnection, elimination and rematch', { t
   await waitFor(() => hostState.current?.players.length === 2, 'two players');
   host.send('start');
   await waitFor(() => hostState.current?.phase === 'playing' && guestState.current?.phase === 'playing', 'both players start', 8000);
+  await waitFor(() => hostState.current.hazard && guestState.current.hazard, 'shared hazard warning', 16000);
+  assert.deepEqual(hostState.current.hazard, guestState.current.hazard);
   guest.send('winner', { winner: guest.sessionId });
   await delay(150);
   assert.equal(hostState.current.phase, 'playing', 'clients cannot declare a winner');

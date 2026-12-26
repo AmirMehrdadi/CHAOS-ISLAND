@@ -5,17 +5,65 @@ export type Tile = { id:string; x:number; z:number; status:'solid'|'warning'|'go
 export type Phase = 'lobby'|'countdown'|'playing'|'result';
 export class Game {
   players = new Map<string,Player>(); tiles:Tile[] = []; phase:Phase='lobby'; elapsed=0; countdown=0; zone=11; winner=''; collapseClock=0;
+  hazard: {kind:string; start:number; direction:number; targets:string[]} | null = null;
+  nextEvent=12;
+  order=['wave','rocks','wind'];
+  sweep=0;
+  bridge=0;
   constructor(private random = Math.random) { this.resetTiles(); }
   resetTiles() { this.tiles=[]; for(let x=-5;x<=5;x++) for(let z=-5;z<=5;z++) if(Math.hypot(x*2,z*2)<11) this.tiles.push({id:`${x},${z}`,x:x*2,z:z*2,status:'solid',deadline:0}); }
   add(id:string,name:string) { const used=new Set([...this.players.values()].map(p=>p.color)); const color=COLORS.find(c=>!used.has(c))!; const i=COLORS.indexOf(color); const p:Player={id,name,color,x:Math.cos(i*Math.PI/3)*3,y:0,z:Math.sin(i*Math.PI/3)*3,vy:0,angle:0,alive:true,connected:true,grounded:true,input:{x:0,z:0,jump:false},ready:false}; this.players.set(id,p); return p; }
-  begin() { this.resetTiles(); this.elapsed=0; this.zone=11; this.winner=''; this.collapseClock=0; let i=0; for(const p of this.players.values()) { p.x=Math.cos(i*Math.PI/3)*3;p.z=Math.sin(i*Math.PI/3)*3;p.y=0;p.vy=0;p.alive=true;p.grounded=true;p.ready=false;p.input={x:0,z:0,jump:false};i++; } this.phase='countdown';this.countdown=5; }
+  begin() { this.hazard=null;this.nextEvent=12;this.sweep=this.bridge=0; this.resetTiles(); this.elapsed=0; this.zone=11; this.winner=''; this.collapseClock=0; let i=0; for(const p of this.players.values()) { p.x=Math.cos(i*Math.PI/3)*3;p.z=Math.sin(i*Math.PI/3)*3;p.y=0;p.vy=0;p.alive=true;p.grounded=true;p.ready=false;p.input={x:0,z:0,jump:false};i++; } this.phase='countdown';this.countdown=5; }
   input(id:string, raw:unknown) { const p=this.players.get(id); if(!p||!raw||typeof raw!=='object') return; const v=raw as Record<string,unknown>; if(typeof v.x!=='number'||typeof v.z!=='number'||!Number.isFinite(v.x)||!Number.isFinite(v.z)||typeof v.jump!=='boolean') return; let x=Math.max(-1,Math.min(1,v.x)), z=Math.max(-1,Math.min(1,v.z)); const n=Math.hypot(x,z); if(n>1){x/=n;z/=n} p.input={x,z,jump:p.input.jump||v.jump}; }
+  get rotating(){return this.elapsed>24 && !this.hazard && this.nextEvent-this.elapsed>1}
+  hazards() {
+    this.sweep=this.elapsed*(.65+this.elapsed/450);
+    this.bridge=3*Math.sin(this.elapsed*.65);
+    if(this.elapsed>=this.nextEvent && this.elapsed<234){
+      if(this.nextEvent===12){
+        const offset=Math.floor(this.random()*3);
+        this.order=['wave','rocks','wind'];
+        this.order.push(...this.order.splice(0,offset));
+      }
+      const kind=this.order.shift()!;
+      this.order.push(kind);
+      const direction=this.random()<.5?-1:1;
+      const targets:string[]=[];
+      const count=1+Math.floor(this.elapsed/80);
+      if(kind==='rocks'){
+        const pool=this.tiles.filter(t=>t.status==='solid'&&Math.hypot(t.x,t.z)<this.zone&&Math.hypot(t.x,t.z)>1);
+        while(pool.length && targets.length<count){
+          targets.push(pool.splice(Math.floor(this.random()*pool.length),1)[0].id);
+        }
+      }
+      if(kind==='wave'){
+        const edge=this.tiles.filter(t=>t.status==='solid'&&t.z*direction>this.zone*.45&&Math.hypot(t.x,t.z)<=this.zone);
+        targets.push(...edge.sort((a,b)=>direction*(b.z-a.z)).slice(0,count+2).map(t=>t.id));
+      }
+      if(kind==='wind'||targets.length){
+        this.hazard={kind,start:this.elapsed+4,direction,targets};
+        for(const tile of this.tiles) if(targets.includes(tile.id)) this.warn(tile,4);
+      }
+      this.nextEvent=this.elapsed+22-Math.min(8,this.elapsed/25);
+    }
+    if(this.hazard && this.elapsed>=this.hazard.start+3) this.hazard=null;
+  }
   tick(dt=STEP) { if(this.phase==='countdown'){this.countdown-=dt;if(this.countdown<=0)this.phase='playing';return} if(this.phase!=='playing')return; this.elapsed+=dt; this.zone=Math.max(2.2,11-8.8*this.elapsed/180);
-    this.collapseClock-=dt; if(this.elapsed>15&&this.collapseClock<=0){const candidates=this.tiles.filter(t=>t.status==='solid'&&Math.hypot(t.x,t.z)>2.5);if(candidates.length){const t=candidates[Math.floor(this.random()*candidates.length)];this.warn(t,3);for(const n of this.tiles) if(n.status==='solid'&&Math.hypot(n.x-t.x,n.z-t.z)<2.1&&this.random()<.3)this.warn(n,4.5)}this.collapseClock=Math.max(1.5,5-this.elapsed/55)}
+    this.hazards();
+    const gust=this.hazard?.kind==='wind'&&this.elapsed>=this.hazard.start ? this.hazard.direction*(1.4+this.elapsed/160) : 0;
+    this.collapseClock-=dt; if(!this.hazard&&this.nextEvent-this.elapsed>5&&this.elapsed>15&&this.collapseClock<=0){const candidates=this.tiles.filter(t=>t.status==='solid'&&Math.hypot(t.x,t.z)>2.5);if(candidates.length){const t=candidates[Math.floor(this.random()*candidates.length)];this.warn(t,3);for(const n of this.tiles) if(n.status==='solid'&&Math.hypot(n.x-t.x,n.z-t.z)<2.1&&this.random()<.3)this.warn(n,4.5)}this.collapseClock=Math.max(1.5,5-this.elapsed/55)}
     for(const t of this.tiles) if(t.status==='warning'&&this.elapsed>=t.deadline)t.status='gone';
-    for(const p of this.players.values()) {if(!p.alive)continue;const input=p.input;p.x+=input.x*6*dt;p.z+=input.z*6*dt;if(input.x||input.z)p.angle=Math.atan2(input.x,input.z);if(input.jump&&p.grounded){p.vy=7.5;p.grounded=false}input.jump=false;p.vy-=18*dt;const previous=p.y;p.y+=p.vy*dt;const ground=this.tiles.some(t=>t.status!=='gone'&&Math.abs(t.x-p.x)<=1&&Math.abs(t.z-p.z)<=1)&&Math.hypot(p.x,p.z)<=this.zone;if(ground&&previous>=0&&p.y<=0&&p.vy<=0){p.y=0;p.vy=0;p.grounded=true}else if(!ground)p.grounded=false;if(p.y< -4)p.alive=false; }
+    for(const p of this.players.values()) {if(!p.alive)continue;const input=p.input;p.x+=(input.x*6+gust*(p.grounded?1:1.35))*dt;p.z+=input.z*6*dt;if(input.x||input.z)p.angle=Math.atan2(input.x,input.z);if(input.jump&&p.grounded){p.vy=gust?6.8:7.5;p.grounded=false}input.jump=false;p.vy-=18*dt;const previous=p.y;p.y+=p.vy*dt;const along=p.x*Math.cos(this.sweep)+p.z*Math.sin(this.sweep);
+    const across=p.z*Math.cos(this.sweep)-p.x*Math.sin(this.sweep);
+    if(this.rotating && Math.abs(along)<Math.min(5,this.zone) && Math.abs(across)<.24 && p.grounded && p.y===0){
+      p.x-=Math.sin(this.sweep)*.55;
+      p.z+=Math.cos(this.sweep)*.55;
+      p.vy=3;
+      p.grounded=false;
+    }
+    const ground=(Math.abs(p.x-this.bridge)<1.45&&Math.abs(p.z)<.65||this.tiles.some(t=>t.status!=='gone'&&Math.abs(t.x-p.x)<=1&&Math.abs(t.z-p.z)<=1))&&Math.hypot(p.x,p.z)<=this.zone;if(ground&&previous>=0&&p.y<=0&&p.vy<=0){p.y=0;p.vy=0;p.grounded=true}else if(!ground)p.grounded=false;if(p.y< -4)p.alive=false; }
     const alive=[...this.players.values()].filter(p=>p.alive); if(alive.length<=1){this.winner=alive[0]?.id||'';this.phase='result'} else if(this.elapsed>=240){this.winner='';this.phase='result'}
   }
   warn(t:Tile,seconds:number){t.status='warning';t.deadline=this.elapsed+seconds}
-  snapshot(){return {phase:this.phase,elapsed:this.elapsed,countdown:this.countdown,zone:this.zone,winner:this.winner,players:[...this.players.values()],tiles:this.tiles};}
+  snapshot(){return {rotating:this.rotating,hazard:this.hazard,sweep:this.sweep,bridge:this.bridge,phase:this.phase,elapsed:this.elapsed,countdown:this.countdown,zone:this.zone,winner:this.winner,players:[...this.players.values()],tiles:this.tiles};}
 }
