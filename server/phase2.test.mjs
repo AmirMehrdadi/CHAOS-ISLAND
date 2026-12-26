@@ -44,6 +44,18 @@ test('QA-07: every outer final-island tile has a jump-reachable route to the cen
     assert.ok(Math.hypot(tile.x-center.x,tile.z-center.z)<=JUMP_HORIZONTAL_REACH);
     assert.ok(game.reachableTilesFrom(tile.x,tile.z).some(target=>target.id===center.id),
       `center reachable from ${tile.id}`);
+    const route=new Game(()=>.5);
+    const player=route.add('runner','Runner');
+    route.phase='playing';route.elapsed=181;route.zone=2.2;
+    route.finalIslandCollapseStarted=true;route.finalIslandIndex=5;route.nextEvent=300;
+    for(const candidate of route.tiles)candidate.status=(candidate.id===tile.id||candidate.id==='0,0')?'solid':'gone';
+    player.x=tile.x;player.z=tile.z;player.y=0;player.vy=0;player.grounded=true;
+    const dx=-Math.sign(tile.x),dz=-Math.sign(tile.z);
+    for(let step=0;step<7;step++){route.input('runner',{x:dx,z:dz,jump:step===0});route.tick();}
+    for(let step=0;step<12;step++){route.input('runner',{x:0,z:0,jump:false});route.tick();}
+    assert.equal(player.alive,true,`jump route from ${tile.id} survives`);
+    assert.equal(player.grounded,true,`jump route from ${tile.id} lands`);
+    assert.ok(Math.hypot(player.x,player.z)<.5,`jump route from ${tile.id} reaches center`);
   }
   // Even after the first refuge edge is lost, the other three routes remain.
   outer[0].status='gone';
