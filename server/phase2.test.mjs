@@ -1,0 +1,136 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Game, JUMP_HORIZONTAL_REACH } from './game.ts';
+import { playerFeedback } from '../src/feedback.js';
+
+function playingGame(random=()=>0) {
+  const game=new Game(random);
+  game.add('a','A');
+  game.add('b','B');
+  game.phase='playing';
+  return game;
+}
+
+test('QA-06: exhausting the final center tile forces same-step elimination, never a score winner',()=>{
+  const game=playingGame();
+  game.elapsed=204;
+  game.zone=2.2;
+  game.finalIslandCollapseStarted=true;
+  game.finalIslandIndex=5;
+  const center=game.tiles.find(tile=>tile.id==='0,0');
+  center.status='warning';
+  center.deadline=204;
+  for(const player of game.players.values()){
+    player.x=0;player.z=0;player.y=0;player.vy=0;player.grounded=true;
+  }
+  game.tick();
+  assert.equal(center.status,'gone');
+  assert.equal(game.finalIslandExhausted,true);
+  assert.equal(game.phase,'result');
+  assert.equal(game.winner,'');
+  assert.equal(game.resultReason,'simultaneous_draw');
+  assert.equal(game.players.get('a').eliminatedAt,game.players.get('b').eliminatedAt);
+});
+
+test('QA-07: every outer final-island tile has a jump-reachable route to the center refuge',()=>{
+  const game=playingGame();
+  game.zone=2.2;
+  const center=game.tiles.find(tile=>tile.id==='0,0');
+  const outer=game.tiles.filter(tile=>game.isFinalPlatformTile(tile)&&tile.id!=='0,0');
+  assert.equal(outer.length,4);
+  for(const tile of outer){
+    assert.ok(Math.hypot(tile.x-center.x,tile.z-center.z)<=JUMP_HORIZONTAL_REACH);
+    assert.ok(game.reachableTilesFrom(tile.x,tile.z).some(target=>target.id===center.id),
+      `center reachable from ${tile.id}`);
+  }
+  // Even after the first refuge edge is lost, the other three routes remain.
+  outer[0].status='gone';
+  for(const tile of outer.slice(1)){
+    assert.ok(game.reachableTilesFrom(tile.x,tile.z).some(target=>target.id===center.id));
+  }
+});
+
+test('QA-08: coyote-time permits a deliberate recovery jump immediately after leaving an edge',()=>{
+  const game=playingGame();
+  const player=game.players.get('a');
+  for(const tile of game.tiles) if(tile.id!=='1,0') tile.status='gone';
+  const ledge=game.tiles.find(tile=>tile.id==='1,0');
+  player.x=3;player.z=0;player.grounded=true;player.y=0;
+  game.input('a',{x:1,z:0,jump:false});
+  game.tick();
+  assert.equal(player.grounded,false);
+  assert.ok(player.coyoteTime>0);
+  game.input('a',{x:-1,z:0,jump:true});
+  game.tick();
+  assert.equal(player.jumpSeq,1);
+  assert.equal(player.coyoteJump,true);
+  assert.ok(player.vy>0);
+  assert.ok(player.x<3.3,'air control turns the player back toward the island');
+  assert.equal(ledge.status,'solid');
+});
+
+test('QA-09: movement and buffered jump respond on the next authoritative simulation step',()=>{
+  const game=playingGame();
+  const player=game.players.get('a');
+  const before=player.x;
+  game.input('a',{x:1,z:0,jump:true});
+  game.tick();
+  assert.ok(player.x>before);
+  assert.equal(player.jumpSeq,1);
+  assert.ok(player.y>0);
+  assert.equal(player.input.jump,false,'jump is consumed once');
+});
+
+test('QA-10: close player contact creates a bounded shove with cooldown',()=>{
+  const game=playingGame();
+  const a=game.players.get('a'),b=game.players.get('b');
+  a.x=0;a.z=0;b.x=.5;b.z=0;
+  const before=Math.hypot(a.x-b.x,a.z-b.z);
+  game.tick();
+  const after=Math.hypot(a.x-b.x,a.z-b.z);
+  assert.ok(after>before,'contact separates overlapping players');
+  assert.equal(a.bumpSeq,1);
+  assert.equal(b.bumpSeq,1);
+  assert.equal(a.bumpCooldown,.55);
+  game.tick();
+  assert.equal(a.bumpSeq,1,'cooldown prevents sticky repeated bumps');
+});
+
+test('QA-11: seeded hazard rotation includes wave, rocks, wind and quake with telegraphed targets',()=>{
+  const game=playingGame(()=>0);
+  game.nextEvent=0;
+  const kinds=[];
+  for(let i=0;i<4;i++){
+    game.elapsed=game.nextEvent-.05;
+    game.tick();
+    kinds.push(game.hazard.kind);
+    if(game.hazard.kind!=='wind'){
+      assert.ok(game.hazard.targets.length>0,`${game.hazard.kind} has marked tiles`);
+      assert.ok(game.hazard.targets.every(id=>game.tiles.find(tile=>tile.id===id)?.status==='warning'));
+    }
+    if(game.hazard.kind==='quake') assert.ok(game.hazard.targets.length>=2,'quake warns a connected cluster');
+  }
+  assert.deepEqual(kinds,['wave','rocks','wind','quake']);
+});
+
+test('QA-12: local feedback distinguishes edge jumps and player contact',()=>{
+  const previous={grounded:true,y:0,alive:true,jumpSeq:0,coyoteJump:false,bumpSeq:0};
+  const edgeJump={grounded:false,y:.3,alive:true,jumpSeq:1,coyoteJump:true,bumpSeq:0};
+  assert.deepEqual(playerFeedback(previous,edgeJump),['jump','edgeJump']);
+  assert.deepEqual(playerFeedback(edgeJump,{...edgeJump,bumpSeq:1}),['bump']);
+});
+
+test('QA-13: hazard warnings remain visible for the full four-second response window',()=>{
+  const game=playingGame(()=>0);
+  game.nextEvent=0;
+  game.tick();
+  const hazard=game.hazard;
+  assert.equal(hazard.start-game.elapsed,4);
+  const marked=game.tiles.filter(tile=>hazard.targets.includes(tile.id));
+  assert.ok(marked.length>0);
+  assert.ok(marked.every(tile=>tile.deadline-game.elapsed===4));
+  for(let i=0;i<79;i++)game.tick();
+  assert.ok(marked.every(tile=>tile.status==='warning'),'warning persists before the impact deadline');
+  game.tick();
+  assert.ok(marked.every(tile=>tile.status==='gone'),'marked tiles collapse at the deadline');
+});
