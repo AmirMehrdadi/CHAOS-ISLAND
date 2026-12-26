@@ -50,6 +50,7 @@ test('QA-07: every outer final-island tile has a jump-reachable route to the cen
     const watcher=route.add('watcher','Watcher');
     route.phase='playing';route.elapsed=181;route.zone=2.2;
     route.finalIslandCollapseStarted=true;route.finalIslandIndex=5;route.nextEvent=300;
+    route.hazard={kind:'wind',start:1000,direction:1,targets:[]};
     const oppositeId=tile.x?`${-tile.x/2},0`:`0,${-tile.z/2}`;
     for(const candidate of route.tiles)candidate.status=(candidate.id===tile.id||candidate.id==='0,0'||candidate.id===oppositeId)?'solid':'gone';
     player.x=tile.x;player.z=tile.z;player.y=0;player.vy=0;player.grounded=true;
