@@ -45,6 +45,10 @@ For GitHub Pages, set the repository Actions variable `VITE_SERVER_URL` to the s
 
 Neither the server nor the Pages site is deployed by these instructions. Verify the public endpoint, cross-origin room lookup, WebSocket upgrade, two-device play, reconnection, and the six-player match on the actual host before release.
 
+## Phase 2 QA
+
+The targeted Phase 2 checks for final-tile elimination, reachable escapes, edge recovery, input response, player contact, hazard variety and feedback are documented in [docs/phase2-qa.md](docs/phase2-qa.md). QA-01/03/05 remain blocked pending real browser verification.
+
 ## Checks
 
 ```sh
