@@ -2,6 +2,9 @@ export const STEP = 1 / 20;
 export const SUDDEN_DEATH_START = 150;
 export const FINAL_ZONE_RADIUS = 2.2;
 export const FINAL_PLATFORM_RADIUS = 2.01;
+export function getSafeZoneRadius(elapsed:number) {
+  return elapsed < 180 ? Math.max(FINAL_ZONE_RADIUS,11-8.8*elapsed/180) : FINAL_ZONE_RADIUS;
+}
 export const COLORS = ['#ff765e','#f4c95d','#68d6cb','#b69aff','#ff8fc5','#a8e36a'];
 export type Player = { id:string; name:string; color:string; x:number; y:number; z:number; vy:number; angle:number; alive:boolean; connected:boolean; grounded:boolean; eliminatedAt:number; input:{x:number; z:number; jump:boolean}; ready:boolean };
 export type Tile = { id:string; x:number; z:number; status:'solid'|'warning'|'gone'; deadline:number };
@@ -53,7 +56,7 @@ export class Game {
     }
     if(this.hazard && this.elapsed>=this.hazard.start+3) this.hazard=null;
   }
-  tick(dt=STEP) { if(this.phase==='countdown'){this.countdown-=dt;if(this.countdown<=0)this.phase='playing';return} if(this.phase!=='playing')return; const oldBridge=this.bridge; this.elapsed+=dt; this.zone=this.elapsed<180?Math.max(FINAL_ZONE_RADIUS,11-8.8*this.elapsed/180):FINAL_ZONE_RADIUS;
+  tick(dt=STEP) { if(this.phase==='countdown'){this.countdown-=dt;if(this.countdown<=0)this.phase='playing';return} if(this.phase!=='playing')return; const oldBridge=this.bridge; this.elapsed+=dt; this.zone=getSafeZoneRadius(this.elapsed);
     this.hazards();
     const gust=this.hazard?.kind==='wind'&&this.elapsed>=this.hazard.start ? this.hazard.direction*(1.4+this.elapsed/160) : 0;
     this.collapseClock-=dt; if(!this.hazard&&this.nextEvent-this.elapsed>5&&this.elapsed>15&&this.collapseClock<=0){const candidates=this.tiles.filter(t=>t.status==='solid'&&!this.isFinalPlatformTile(t)&&Math.hypot(t.x,t.z)>2.5);if(candidates.length){const t=candidates[Math.floor(this.random()*candidates.length)];this.warn(t,3);for(const n of this.tiles) if(n.status==='solid'&&Math.hypot(n.x-t.x,n.z-t.z)<2.1&&this.random()<.3)this.warn(n,4.5)}this.collapseClock=Math.max(1.5,5-this.elapsed/55)}
