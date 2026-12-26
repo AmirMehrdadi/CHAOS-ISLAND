@@ -140,12 +140,16 @@ function bindRoom(){
     const token=boundRoom.reconnectionToken;
     let timeout;
     try{
-      const reconnected=await Promise.race([client.reconnect(token),new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('Reconnect timed out')),20000)})]);
+      const reconnectPending=client.reconnect(token).then(async reconnected=>{
+        if(room!==boundRoom){try{await reconnected.leave()}catch{};throw Error('Reconnect attempt became stale');}
+        return reconnected;
+      });
+      const reconnected=await Promise.race([reconnectPending,new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('Reconnect timed out')),20000)})]);
       if(room!==boundRoom){try{await reconnected.leave()}catch{};return}
       room=reconnected;setConnectionState('connected');bindRoom();
     }catch{
       if(room!==boundRoom)return;
-      room=null;state=null;connectionAttempt++;setConnectionState('failed','Connection could not be restored. Please reconnect.');
+      room=null;state=null;previousPhase='';rosterKey='';connectionAttempt++;setConnectionState('failed','Connection could not be restored. Please reconnect.');
       show('#lobby',true);show('#waiting',false);show('#result',false);show('#controls',false);show('#leave',false);
       for(const key in keys)keys[key]=false;jump=false;joy={x:0,y:0};
     }finally{clearTimeout(timeout)}
@@ -160,6 +164,7 @@ async function returnToMenu(){
   }
   room=null;state=null;previousPhase='';rosterKey='';connectionAttempt++;setConnectionState('idle');
   for(const key in keys)keys[key]=false;jump=false;joy={x:0,y:0};
+  camera.position.set(0,20,27);camera.lookAt(innerWidth>=950?-8:0,0,0);
   state={...new Game().snapshot(),phase:'preview',code:'',host:''};room={sessionId:'preview'};renderState();room=null;state=null;
   show('#lobby',true);show('#leave',false);show('#waiting',false);show('#result',false);show('#controls',false);menu('modes');
   leaving=false;
