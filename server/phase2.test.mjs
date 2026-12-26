@@ -31,7 +31,7 @@ test('QA-06: exhausting the final center tile forces same-step elimination, neve
   assert.equal(game.finalIslandExhausted,true);
   assert.equal(game.phase,'result');
   assert.equal(game.winner,'');
-  assert.equal(game.resultReason,'simultaneous_draw');
+  assert.equal(game.resultReason,'arena_exhaustion_draw');
   assert.equal(game.players.get('a').eliminatedAt,game.players.get('b').eliminatedAt);
 });
 

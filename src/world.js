@@ -31,7 +31,15 @@ export function createCollapseEffects(scene) {
   const dustGeo=new THREE.SphereGeometry(1,6,4), dustMat=new THREE.MeshBasicMaterial({color:'#f5e1b5',transparent:true,opacity:.42,depthWrite:false});
   const splash=new THREE.MeshBasicMaterial({color:'#d6ffff'});
   const fragments=[];
-  function burst(x,z) {
+  function burst(x,z,age=0) {
+    // The water impact uses the same deadline as the sinking mesh.
+    if(age<.28){
+      const mesh=new THREE.Mesh(dustGeo,splash);
+      mesh.position.set(x,-1.7+2.2*age,z);
+      mesh.scale.set(.55,.45,.55);
+      scene.add(mesh);
+      fragments.push({mesh,vx:0,vy:2.2,vz:0,life:.28-age});
+    }
     if(fragments.length>72)return;
     for(let i=0;i<5;i++){const mesh=new THREE.Mesh(i<3?debrisGeo:dustGeo,i<3?debrisMat:dustMat);const size=i<3?.25+Math.random()*.25:.28+Math.random()*.28;mesh.scale.setScalar(size);mesh.position.set(x+(Math.random()-.5),-.1,z+(Math.random()-.5));scene.add(mesh);fragments.push({mesh,vx:(Math.random()-.5)*2,vy:1+Math.random()*2,vz:(Math.random()-.5)*2,life:1.2})}
   }

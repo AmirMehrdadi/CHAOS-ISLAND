@@ -1,3 +1,4 @@
+import { clipGround } from './presentation.js';
 import * as THREE from 'three';
 
 export function hazardView(scene) {
@@ -9,6 +10,8 @@ export function hazardView(scene) {
   }
   const rotor=mesh(new THREE.BoxGeometry(10,.25,.48),'#ea5038');
   const raft=mesh(new THREE.BoxGeometry(2.9,.26,1.3),'#ab6938');
+  const radius={value:11};
+  clipGround(raft.material,radius);
   const wave=mesh(new THREE.CylinderGeometry(.87,.87,22,12),'#38dcef');
   wave.rotation.z=Math.PI/2;
   const rocks=Array.from({length:4},()=>mesh(new THREE.DodecahedronGeometry(.8),'#514653'));
@@ -32,8 +35,8 @@ export function hazardView(scene) {
     rotor.position.y=.17;
     rotor.rotation.y=-state.sweep;
     rotor.scale.x=Math.min(5,zone)/5;
-    raft.visible=playing;
-    raft.position.set(state.bridge,-.12,0);
+    radius.value=zone;raft.visible=playing&&!state.finalIslandCollapseStarted;
+    raft.position.set(state.bridge,-.13,0);
     const remaining=hazard ? hazard.start-elapsed : 0;
     wave.visible=hazard?.kind==='wave' && remaining>-.5;
     if(wave.visible){

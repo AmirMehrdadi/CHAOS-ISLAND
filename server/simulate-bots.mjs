@@ -152,6 +152,7 @@ for (const difficulty of difficulties) {
   for (const strategy of strategies) {
     let lastSurvivorWins = 0;
     let scoreBasedWins = 0;
+    let arenaExhaustionDraws = 0;
     let trueSimultaneousDraws = 0;
     let timeouts = 0;
     let humanLastSurvivorWins = 0;
@@ -180,7 +181,7 @@ for (const difficulty of difficulties) {
         lastSurvivorWins++;
         if (game.winner === 'human') humanLastSurvivorWins++;
         else botLastSurvivorWins++;
-      } else if (game.resultReason === 'simultaneous_draw') {
+      } else if(game.resultReason==='arena_exhaustion_draw'){arenaExhaustionDraws++;} else if (game.resultReason === 'simultaneous_draw') {
         trueSimultaneousDraws++;
       } else if (game.resultReason === 'timeout_draw') {
         timeouts++;
@@ -196,7 +197,7 @@ for (const difficulty of difficulties) {
       }
     }
 
-    const classifiedRounds = lastSurvivorWins + scoreBasedWins + trueSimultaneousDraws + timeouts + otherResults;
+    const classifiedRounds = lastSurvivorWins + scoreBasedWins + arenaExhaustionDraws + trueSimultaneousDraws + timeouts + otherResults;
     if (classifiedRounds !== seedCount) throw new Error(`${difficulty}/${strategy}: classified ${classifiedRounds} of ${seedCount} rounds`);
     if (scoreBasedWins !== 0) throw new Error(`${difficulty}/${strategy}: score-based wins must remain disabled`);
     if (strategy !== 'idle' && strategyTotals.activeInputTicks === 0) throw new Error(`${difficulty}/${strategy}: active controller produced no movement`);
@@ -212,7 +213,7 @@ for (const difficulty of difficulties) {
       humanLastSurvivorWins,
       botLastSurvivorWins,
       scoreBasedWins,
-      trueSimultaneousDraws,
+      arenaExhaustionDraws, trueSimultaneousDraws,
       timeouts,
       otherResults,
       meanDurationSeconds: Number((durations.reduce((sum, value) => sum + value, 0) / durations.length).toFixed(2)),
