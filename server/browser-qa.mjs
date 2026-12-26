@@ -304,6 +304,49 @@ async function background(){
   await cover.close();await b.keyboard.up('d');await all([a,b],p=>click(p,'leave'));
   await all([a,b],p=>p.close());
 }
+async function collapseReconnect(){
+  const pages=await createGroup(3);
+  const [a,b,c]=pages;
+  await all([b,c],p=>click(p,'ready'));await click(a,'start');await phase(a,'playing');
+  await a.waitForFunction(()=>qa().state.tiles.some(t=>t.status==='warning'),null,{timeout:30000});
+  const tile=await a.evaluate(()=>qa().state.tiles.find(t=>t.status==='warning'));
+  await all(pages,async p=>{
+    await p.waitForFunction(id=>qa().tileMeshes.get(id).userData.crack.visible,tile.id);
+    await p.evaluate(id=>{
+      const mesh=qa().tileMeshes.get(id);
+      const log=window.collapseObservation={};
+      function check(){
+        const now=performance.timeOrigin+performance.now();
+        if(mesh.position.y<-.7&&!log.sink)log.sink=now;
+        if(!mesh.visible&&mesh.userData.splashed){log.gone=now;return}
+        requestAnimationFrame(check);
+      }
+      requestAnimationFrame(check);
+    },tile.id);
+  });
+  const session=await b.evaluate(()=>qa().room.sessionId);
+  await b.context().setOffline(true);
+  await b.evaluate(()=>channels.at(-1).close(4001));
+  await b.waitForSelector('#connectionNotice');
+  await a.waitForFunction(t=>qa().state.elapsed>t,tile.deadline+.6);
+  await b.waitForFunction(()=>window.collapseObservation.gone);
+  await b.context().setOffline(false);
+  await b.waitForFunction(id=>qa().connectionState==='connected'&&
+    qa().state.tiles.find(t=>t.id===id).status==='gone',tile.id);
+  assert.equal(await b.evaluate(()=>qa().room.sessionId),session);
+  const times=await all(pages,p=>p.evaluate(id=>({
+    ...window.collapseObservation,visible:qa().tileMeshes.get(id).visible
+  }),tile.id));
+  const spread=key=>Math.max(...times.map(t=>t[key]))-Math.min(...times.map(t=>t[key]));
+  console.log('collapse',tile.id,{sinkSkew:spread('sink'),goneSkew:spread('gone'),
+    durations:times.map(t=>t.gone-t.sink)});
+  for(const time of times){
+    assert.ok(time.gone>time.sink);
+    assert.equal(time.visible,false);
+  }
+  await all(pages,p=>click(p,'leave'));
+  await all(pages,p=>p.close());
+}
 async function boundaries(){
   const pages=await createGroup(4);
   const [a,b,c,d]=pages;
@@ -434,6 +477,7 @@ try{
   if(process.env.QA_ONLY==='cycles')await cycles();
   if(process.env.QA_ONLY==='mobile')await mobile();
   if(process.env.QA_ONLY==='boundaries')await boundaries();
+  if(process.env.QA_ONLY==='collapse')await collapseReconnect();
   if(process.env.QA_ONLY==='geometry')await geometry();
   if(process.env.QA_ONLY==='background')await background();
   if(process.env.QA_ONLY==='burst')await burst();
