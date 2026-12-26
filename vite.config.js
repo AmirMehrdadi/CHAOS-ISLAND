@@ -1,6 +1,6 @@
 import { defineConfig } from 'vite';
 
 export default defineConfig({
-  base: '/CHAOS-ISLAND/',
+  base: '/',
   build: { target: 'es2020' }
 });
