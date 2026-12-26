@@ -1,6 +1,6 @@
 # CHAOS ISLAND
 
-A real-time, private-room island survival game for 2–6 people. Players move and jump across a collapsing island; the last survivor wins. There are no bots.
+A real-time, private-room island survival game for 2–6 people. Players move and jump across a collapsing island; the last survivor wins. Solo mode includes three AI opponents across four difficulty levels.
 
 ## Local development
 
@@ -45,6 +45,10 @@ For GitHub Pages, set the repository Actions variable `VITE_SERVER_URL` to the s
 
 Neither the server nor the Pages site is deployed by these instructions. Verify the public endpoint, cross-origin room lookup, WebSocket upgrade, two-device play, reconnection, and the six-player match on the actual host before release.
 
+## Phase 2 QA
+
+The targeted Phase 2 checks for final-tile elimination, reachable escapes, edge recovery, input response, player contact, hazard variety and feedback are documented in [docs/phase2-qa.md](docs/phase2-qa.md). QA-01/03/05 remain blocked pending real browser verification.
+
 ## Checks
 
 ```sh
@@ -56,6 +60,8 @@ npm run build
 Current limitations: the simulation is a fixed-step approximation without latency compensation or persistence; room codes are private invitations, not passwords. Players can deliberately share codes. The renderer uses simplified terrain and no asset streaming. Network and mobile performance should be tested on target devices and networks.
 
 The multiplayer test starts a local server and opens real WebSocket connections, so it requires permission to listen on a loopback port. It covers room capacity, start, reconnection, an elimination, winner selection and a rematch.
+
+Seeded QA simulations run 100 rounds for each difficulty and each of four human strategies (idle, cautious, roamer and aggressive) against the original three bots. Run `npm run qa:simulate` to print last-survivor wins, score-based wins, true simultaneous draws, timeouts and controller activity separately. At 2:30, sudden death is announced and the safe zone contracts toward a reachable five-tile final island at the center. At 3:00, its four outer tiles warn and collapse one at a time, followed by the center tile; each warning gives players four seconds to move or jump. The rotating sweep continues. A last survivor wins, eliminations in the same simulation step remain a true draw, and the 4:00 timeout is also a draw. No grounded-time or other survival-score tiebreak is used.
 
 ## Production dependency review
 

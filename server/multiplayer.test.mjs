@@ -16,7 +16,7 @@ function watch(room) {
   return tracker;
 }
 
-test('real clients: capacity, start, reconnection, elimination and rematch', { timeout: 45000 }, async t => {
+test('real clients: capacity, start, reconnection, elimination and rematch', { timeout: 65000 }, async t => {
   const socket = createServer();
   await new Promise(resolve => socket.listen(0, '127.0.0.1', resolve));
   const port = socket.address().port;
@@ -46,13 +46,15 @@ test('real clients: capacity, start, reconnection, elimination and rematch', { t
   for (let i=0; i<4; i++) { const room = await client.joinById(host.id, { name:`Extra ${i}` }); rooms.push(room); watch(room); }
   await waitFor(() => hostState.current?.players.length === 6, 'six players');
   await assert.rejects(client.joinById(host.id, { name:'Seventh' }));
-  for (const room of rooms.splice(2)) await room.leave();
-  await waitFor(() => hostState.current?.players.length === 2, 'two players');
+  const third = rooms[2];
+  for (const room of rooms.splice(3)) await room.leave();
+  await waitFor(() => hostState.current?.players.length === 3, 'three players');
   host.send('start');
   await delay(150);
   assert.equal(hostState.current.phase,'lobby');
   guest.send('ready');
-  await waitFor(()=>hostState.current.players.find(p=>p.id===guest.sessionId)?.ready,'guest ready');
+  third.send('ready');
+  await waitFor(()=>hostState.current.players.find(p=>p.id===guest.sessionId)?.ready&&hostState.current.players.find(p=>p.id===third.sessionId)?.ready,'guest and third ready');
   host.send('start');
   await waitFor(() => hostState.current?.phase === 'playing' && guestState.current?.phase === 'playing', 'both players start', 8000);
   await waitFor(() => hostState.current.hazard && guestState.current.hazard, 'shared hazard warning', 16000);
@@ -70,6 +72,7 @@ test('real clients: capacity, start, reconnection, elimination and rematch', { t
   assert.equal(reconnected.sessionId, guestId);
   // The host remains stationary while the guest walks off the island.
   reconnected.send('input', { x:-1, z:0, jump:false });
+  third.send('input', { x:-1, z:0, jump:false });
   const result = await waitFor(() => hostState.current?.phase === 'result' && hostState.current, 'elimination and result', 6000);
   assert.equal(result.winner, host.sessionId);
   assert.equal(result.players.find(p=>p.id===guestId).alive, false);
@@ -77,7 +80,33 @@ test('real clients: capacity, start, reconnection, elimination and rematch', { t
   host.send('rematch');
   await waitFor(() => hostState.current?.players.find(p=>p.id===host.sessionId)?.ready, 'host vote');
   assert.equal(hostState.current.phase, 'result');
+  host.send('rematch');
+  await waitFor(() => hostState.current?.players.find(p=>p.id===host.sessionId)?.ready === false, 'host cancels rematch vote');
+  host.send('rematch');
+  await waitFor(() => hostState.current?.players.find(p=>p.id===host.sessionId)?.ready, 'host votes again');
   reconnected.send('rematch');
-  const restart = await waitFor(() => hostState.current?.phase === 'countdown' && hostState.current, 'rematch restart');
+  await waitFor(() => hostState.current?.players.find(p=>p.id===host.sessionId)?.ready && hostState.current?.players.find(p=>p.id===guestId)?.ready, 'two rematch votes');
+  assert.equal(hostState.current.phase,'result');
+  await third.leave();
+  const restart = await waitFor(() => hostState.current?.phase === 'countdown' && hostState.current?.players.length===2 ? hostState.current : null, 'rematch starts after unready player leaves');
   assert.ok(restart.players.every(p=>p.alive && !p.ready));
+
+  await host.leave();
+  const afterHostLeave = await waitFor(
+    () => reconnectState.current?.phase === 'lobby' &&
+      reconnectState.current.players.length === 1 &&
+      reconnectState.current.host === reconnected.sessionId ? reconnectState.current : null,
+    'remaining guest becomes host and returns to lobby'
+  );
+  assert.equal(afterHostLeave.players[0].id, reconnected.sessionId);
+  await reconnected.leave();
+
+  const expiryHost = await client.create('island', { name: 'Expiry Host' }); rooms.push(expiryHost);
+  const expiryHostState = watch(expiryHost);
+  await waitFor(() => expiryHostState.current, 'expiry room snapshot');
+  const expiryGuest = await client.joinById(expiryHost.id, { name: 'Expiry Guest' }); rooms.push(expiryGuest);
+  const expiredToken = expiryGuest.reconnectionToken;
+  expiryGuest.connection.close(4002);
+  await waitFor(() => expiryHostState.current?.players.length === 1, 'expired reconnect removed from room', 26000);
+  await assert.rejects(client.reconnect(expiredToken), 'expired reconnection token must not restore a stale session');
 });

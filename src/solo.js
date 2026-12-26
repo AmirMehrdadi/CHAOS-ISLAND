@@ -45,8 +45,11 @@ export function updateBots(game, bots, difficulty = 'Normal') {
     const inDanger = threatened || !under || under.status === 'warning' || Math.hypot(bot.x, bot.z) > game.zone - 1;
     let target;
     if (inDanger) {
-      const escape = threatened ? choices.filter(t => Math.hypot(t.x,t.z)<game.zone*.5) : [];
-      target = (escape.length ? escape : choices).reduce((best, tile) => Math.hypot(tile.x - bot.x, tile.z - bot.z) < Math.hypot(best.x - bot.x, best.z - bot.z) ? tile : best);
+      const reachable=game.reachableTilesFrom(bot.x,bot.z);
+      const inward=threatened?reachable.filter(t=>Math.hypot(t.x,t.z)<game.zone*.5):[];
+      const escape=inward.length?inward:reachable;
+      const pool=escape.length?escape:choices;
+      target=pool.reduce((best,tile)=>Math.hypot(tile.x-bot.x,tile.z-bot.z)<Math.hypot(best.x-bot.x,best.z-bot.z)?tile:best);
     } else {
       // Periodically pick a nearby safe tile, with a different sequence per bot.
       const nearby = choices.filter(tile => Math.hypot(tile.x - bot.x, tile.z - bot.z) <= 4.1);
@@ -60,7 +63,8 @@ export function updateBots(game, bots, difficulty = 'Normal') {
         }
         return true;
       });
-      const available = clear.length ? clear : choices;
+      const jumpReachable=game.reachableTilesFrom(bot.x,bot.z);
+      const available=clear.length?clear:(jumpReachable.length?jumpReachable:choices);
       if (skilled) {
         // Prefer connected ground with space to retreat. Project the bar at arrival.
         const cost = tile => {
