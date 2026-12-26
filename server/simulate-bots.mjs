@@ -157,6 +157,7 @@ for (const difficulty of difficulties) {
     let timeouts = 0;
     let humanLastSurvivorWins = 0;
     let botLastSurvivorWins = 0;
+    let abandoned=0;
     let otherResults = 0;
     const durations = [];
     const strategyTotals = { activeInputTicks: 0, jumpCommands: 0, distanceTravelled: 0 };
@@ -183,7 +184,7 @@ for (const difficulty of difficulties) {
         else botLastSurvivorWins++;
       } else if(game.resultReason==='arena_exhaustion_draw'){arenaExhaustionDraws++;} else if (game.resultReason === 'simultaneous_draw') {
         trueSimultaneousDraws++;
-      } else if (game.resultReason === 'timeout_draw') {
+      } else if(game.resultReason==='abandoned'){abandoned++;} else if (game.resultReason === 'timeout_draw') {
         timeouts++;
       } else if (game.resultReason === 'stability_score' || game.resultReason === 'sudden_death_score') {
         scoreBasedWins++;
@@ -197,7 +198,7 @@ for (const difficulty of difficulties) {
       }
     }
 
-    const classifiedRounds = lastSurvivorWins + scoreBasedWins + arenaExhaustionDraws + trueSimultaneousDraws + timeouts + otherResults;
+    const classifiedRounds = lastSurvivorWins + scoreBasedWins + arenaExhaustionDraws + trueSimultaneousDraws + timeouts + abandoned + otherResults;
     if (classifiedRounds !== seedCount) throw new Error(`${difficulty}/${strategy}: classified ${classifiedRounds} of ${seedCount} rounds`);
     if (scoreBasedWins !== 0) throw new Error(`${difficulty}/${strategy}: score-based wins must remain disabled`);
     if (strategy !== 'idle' && strategyTotals.activeInputTicks === 0) throw new Error(`${difficulty}/${strategy}: active controller produced no movement`);
@@ -215,7 +216,7 @@ for (const difficulty of difficulties) {
       scoreBasedWins,
       arenaExhaustionDraws, trueSimultaneousDraws,
       timeouts,
-      otherResults,
+      abandoned, otherResults,
       meanDurationSeconds: Number((durations.reduce((sum, value) => sum + value, 0) / durations.length).toFixed(2)),
       medianDurationSeconds: Number(durations[Math.floor(durations.length * 0.5)].toFixed(2)),
       p95DurationSeconds: Number(durations[Math.ceil(durations.length * 0.95) - 1].toFixed(2)),

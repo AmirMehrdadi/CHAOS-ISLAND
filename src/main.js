@@ -3,11 +3,12 @@ import { Motion } from './motion.js';
 import { collapse, standings } from './presentation.js';
 let motion=new Motion();
 let watching='';
-let snapshotAt=0;
+let snapshotAt=0,renderTime=0;
 function receive(snapshot){
   if(snapshot.phase==='playing'&&state?.phase==='playing'&&snapshot.elapsed<state.elapsed)return;
+  if(snapshot.phase==='playing'&&state?.phase!=='playing')renderTime=0;
+  if(snapshot.phase!=='result'||state?.phase!=='result')snapshotAt=performance.now();
   state=snapshot;
-  snapshotAt=performance.now();
   motion.receive(snapshot,room.sessionId,snapshotAt);
   renderState();
 }
@@ -255,7 +256,7 @@ if(spectating){
   select.value=watching;
 }else watching='';
 if(phase==='result'){
-  $('#standings').replaceChildren(...standings(players,state.elapsed).map(row=>{
+  $('#standings').replaceChildren(...standings(state.standings??players,state.elapsed).map(row=>{
     const item=document.createElement('li');
     item.textContent=`#${row.rank} ${row.name} · ${row.time.toFixed(1)}s · ${row.reason}`;
     return item;
@@ -268,7 +269,7 @@ if(hazardKey&&hazardKey!==lastHazardKey&&state.hazard.kind==='quake')audio.play(
 lastHazardKey=hazardKey;
 finalIslandRing.visible=overtime&&state.elapsed<180;
 finalIslandRing.material.opacity=.65+.25*Math.sin(state.elapsed*2);
-if(phase==='result'){$('#resultTitle').textContent=state.winner===room.sessionId?'YOU SURVIVED':state.winner?'ELIMINATED':'DRAW';const winner=players.find(p=>p.id===state.winner);$('#resultText').textContent=winner?`${winner.name} is the last one standing.`:state.resultReason==='arena_exhaustion_draw'?'The last tile sank. Draw.':state.resultReason==='simultaneous_draw'?'The final survivors fell together. Draw.':state.resultReason==='timeout_draw'?'Time is up. Remaining survivors share a draw.':'The island claimed everyone.';$('#readyStatus').textContent=state.solo?'':`${players.filter(p=>p.ready).length}/${players.length} ready`;}
+if(phase==='result'){$('#resultTitle').textContent=state.winner===room.sessionId?'YOU SURVIVED':state.winner?'ELIMINATED':state.resultReason==='abandoned'?'ROOM CLOSED':'DRAW';const winner=(state.standings??players).find(p=>p.id===state.winner);$('#resultText').textContent=winner?`${winner.name} is the last one standing.`:state.resultReason==='arena_exhaustion_draw'?'The last tile sank. Draw.':state.resultReason==='simultaneous_draw'?'The final survivors fell together. Draw.':state.resultReason==='timeout_draw'?'Time is up. Remaining survivors share a draw.':'The match ended after players left.';$('#readyStatus').textContent=state.solo?'':`${players.filter(p=>p.ready).length}/${players.length} ready`;}
 if(state.winner&&phase==='result'&&previousPhase!=='result')audio.play(state.winner===room.sessionId?'victory':'defeat');
 if(phase==='countdown'&&previousPhase!=='countdown'){wasGone.clear();wasWarn.clear()}previousPhase=phase;
 const ids=new Set(players.map(p=>p.id));for(const [id,g] of avatars)if(!ids.has(id)){scene.remove(g);if(g.userData.shadow)scene.remove(g.userData.shadow);
@@ -295,15 +296,24 @@ setInterval(()=>{
     jump=false;
   }
 },50);
-let last=performance.now(),slow=0;function loop(now){requestAnimationFrame(loop);const dt=Math.min(.1,(now-last)/1000);last=now;world.update(now/1000);effects.update(dt);const time=(state?.elapsed||0)+(state?.phase==='playing'?Math.min(.5,(now-snapshotAt)/1000):0);
+let last=performance.now(),slow=0;function loop(now){requestAnimationFrame(loop);const dt=Math.min(.1,(now-last)/1000);last=now;world.update(now/1000);effects.update(dt);const animating=state?.phase==='playing'||state?.phase==='result';
+renderTime=animating?Math.max(renderTime,state.elapsed+(now-snapshotAt)/1000):0;
+const time=renderTime;
 for(const mesh of tileMeshes.values()){
   const tile=mesh.userData.tile;
   const pose=collapse(tile.status,tile.deadline,time);
   mesh.visible=pose.visible;
   mesh.userData.crack.position.x=pose.shake;
   mesh.position.y=-.6-pose.depth;
-  mesh.rotation.z=pose.tilt;
-  if(tile.status!=='gone')mesh.userData.splashed=false;
+  // Keep the playable top planar. Only the fracture tilts before support ends.
+  mesh.userData.crack.rotation.z=pose.tilt;
+  mesh.rotation.z=pose.supported?0:pose.tilt;
+  if(!pose.supported){
+    mesh.userData.crack.visible=false;
+    mesh.position.y-=.2;
+    mesh.material=rock;
+  }
+  if(pose.supported)mesh.userData.splashed=false;
   else if(!pose.visible&&!mesh.userData.splashed){
     mesh.userData.splashed=true;
     if(time-tile.deadline<1)effects.burst(tile.x,tile.z,time-tile.deadline-.45);

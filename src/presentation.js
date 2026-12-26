@@ -1,9 +1,10 @@
 export function collapse(status,deadline,time){
   const age=time-deadline;
-  const warning=status==='warning';
-  const sink=status==='gone'?Math.min(1,Math.max(0,age/.45)):0;
+  const warning=status==='warning'&&age<0;
+  const sink=status!=='solid'&&!warning?Math.min(1,Math.max(0,age/.45)):0;
   return {
     visible:sink<1,
+    supported:status==='solid'||warning,
     shake:warning&&age>=-2?Math.sin(age*25)*.035:0,
     tilt:warning?Math.max(0,1+age/.6)*.08:sink?.08+sink*.4:0,
     depth:sink*2.6
