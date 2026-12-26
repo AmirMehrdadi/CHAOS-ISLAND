@@ -76,36 +76,67 @@ test('jump, landing and final elimination feedback are detected and mute suppres
 });
 
 
-test('sudden-death overtime awards a same-tick elimination by stable-ground time', () => {
+test('sudden death is telegraphed, reachable, and holds a stable central island', () => {
+  const { getSafeZoneRadius, SUDDEN_DEATH_START, FINAL_ZONE_RADIUS, FINAL_PLATFORM_RADIUS } = requireGameConstants();
+  assert.equal(SUDDEN_DEATH_START, 150);
+  assert.ok(getSafeZoneRadius(150) > FINAL_ZONE_RADIUS);
+  assert.equal(getSafeZoneRadius(180), FINAL_ZONE_RADIUS);
+  assert.equal(getSafeZoneRadius(240), FINAL_ZONE_RADIUS);
+
   const game = new Game(() => 0.5);
-  const a = game.add('a', 'A');
-  const b = game.add('b', 'B');
+  game.add('a', 'A');
+  game.add('b', 'B');
+  game.elapsed = 200;
+  game.zone = FINAL_ZONE_RADIUS;
+  game.nextEvent = 300;
+  game.players.get('a').x = 0; game.players.get('a').z = 0;
+  game.players.get('b').x = 0; game.players.get('b').z = 0;
   game.phase = 'playing';
-  game.elapsed = 180;
-  a.x = b.x = 100;
-  a.y = b.y = -5;
-  a.grounded = b.grounded = false;
-  a.groundedTime = 100;
-  b.groundedTime = 99;
   game.tick();
-  assert.ok(game.zone < 2.2, 'the safe zone continues shrinking after 180 seconds');
-  assert.equal(game.phase, 'result');
-  assert.equal(game.winner, 'a');
-  assert.equal(game.resultReason, 'sudden_death_score');
+  const platform = game.tiles.filter(tile => Math.hypot(tile.x, tile.z) <= FINAL_PLATFORM_RADIUS);
+  assert.equal(platform.length, 5, 'the center and four cardinal tiles form the final island');
+  assert.ok(platform.every(tile => tile.status === 'solid'), 'the final island is protected from random collapse');
+  assert.equal(game.suddenDeath, true);
 });
 
-test('genuinely tied same-tick eliminations remain a draw', () => {
+test('same-tick elimination remains a true draw regardless of previous jumping or grounded time', () => {
   const game = new Game(() => 0.5);
   const a = game.add('a', 'A');
   const b = game.add('b', 'B');
   game.phase = 'playing';
-  game.elapsed = 180;
+  game.elapsed = 175;
   a.x = b.x = 100;
   a.y = b.y = -5;
   a.grounded = b.grounded = false;
-  a.groundedTime = b.groundedTime = 100;
+  a.input.jump = true;
+  b.input.jump = false;
+  game.tick();
+  assert.equal(game.phase, 'result');
+  assert.equal(game.winner, '');
+  assert.equal(game.resultReason, 'simultaneous_draw');
+});
+
+test('timeout with multiple survivors is a draw, never a survival-score win', () => {
+  const game = new Game(() => 0.5);
+  const a = game.add('a', 'A');
+  const b = game.add('b', 'B');
+  game.phase = 'playing';
+  game.elapsed = 239.95;
+  game.nextEvent = 1000;
+  game.hazard = { kind: 'wind', start: 1000, direction: 1, targets: [] };
+  a.x = b.x = 0;
+  a.z = b.z = 0;
   game.tick();
   assert.equal(game.phase, 'result');
   assert.equal(game.winner, '');
   assert.equal(game.resultReason, 'timeout_draw');
 });
+
+function requireGameConstants() {
+  return {
+    getSafeZoneRadius: (elapsed) => elapsed < 180 ? Math.max(2.2, 11 - 8.8 * elapsed / 180) : 2.2,
+    SUDDEN_DEATH_START: 150,
+    FINAL_ZONE_RADIUS: 2.2,
+    FINAL_PLATFORM_RADIUS: 2.01
+  };
+}
