@@ -11,7 +11,14 @@ export function hazardView(scene) {
   const raft=mesh(new THREE.BoxGeometry(2.9,.26,1.3),'#ab6938');
   const wave=mesh(new THREE.CylinderGeometry(.87,.87,22,12),'#38dcef');
   wave.rotation.z=Math.PI/2;
-  const rocks=Array.from({length:3},()=>mesh(new THREE.DodecahedronGeometry(.8),'#514653'));
+  const rocks=Array.from({length:4},()=>mesh(new THREE.DodecahedronGeometry(.8),'#514653'));
+  const quakeRings=Array.from({length:3},(_,i)=>{
+    const ring=mesh(new THREE.RingGeometry(.45+i*.45,.58+i*.45,48),'#f3d16b');
+    ring.rotation.x=-Math.PI/2;
+    ring.material.transparent=true;
+    ring.material.opacity=.8-i*.18;
+    return ring;
+  });
   const wind=mesh(new THREE.BoxGeometry(1,.035,.06),'#edffff');
   const gusts=Array.from({length:12},()=>wind.clone());
   scene.add(...gusts);
@@ -38,6 +45,12 @@ export function hazardView(scene) {
       rock.visible=hazard?.kind==='rocks' && !!tile && remaining>-.3;
       if(rock.visible) rock.position.set(tile.x,Math.min(6,remaining*8),tile.z);
     });
+    const quakeTiles=tiles.filter(tile=>hazard?.targets.includes(tile.id));
+    const quakeCenter=quakeTiles.length?quakeTiles.reduce((point,tile)=>({x:point.x+tile.x/quakeTiles.length,z:point.z+tile.z/quakeTiles.length}),{x:0,z:0}):{x:0,z:0};
+    quakeRings.forEach((ring,i)=>{
+      ring.visible=hazard?.kind==='quake'&&remaining>-.3;
+      if(ring.visible){ring.position.set(quakeCenter.x,-.42+i*.015,quakeCenter.z);const pulse=1+Math.max(0,4-remaining)*.18+i*.5;ring.scale.setScalar(pulse);}
+    });
     gusts.forEach((line,i)=>{
       line.visible=hazard?.kind==='wind';
       if(line.visible) line.position.set(hazard.direction*((elapsed*12+i*3)%20-10),1,i*1.6-9);
@@ -59,7 +72,8 @@ export function hazardView(scene) {
     if(rotor.visible && !state.rotating) return 'BAR STARTS IN '+Math.max(1,Math.ceil(24-elapsed));
     if(!hazard) return rotor.visible?'JUMP THE RED BAR':'SURVIVE THE COLLAPSE';
     const cue=hazard.kind==='wind' ? (hazard.direction>0?'WIND →':'← WIND') :
-      hazard.kind==='wave'?'TIDAL WAVE · LEAVE ORANGE TILES':'FALLING ROCKS · LEAVE ORANGE TILES';
+      hazard.kind==='wave'?'TIDAL WAVE · LEAVE ORANGE TILES':
+      hazard.kind==='quake'?'GROUND QUAKE · LEAVE GOLD TILES':'FALLING ROCKS · LEAVE ORANGE TILES';
     if (remaining > 0) return cue+' · '+Math.ceil(remaining);
     if (hazard.kind==='wind') return cue+' · PUSH BACK';
     return 'SURVIVE THE COLLAPSE';
