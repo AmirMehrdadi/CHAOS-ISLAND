@@ -240,4 +240,4 @@ process.stdout.write(JSON.stringify({
     aggressive: 'Outer-safe-ring movement, faster retargeting and reactive jumps.'
   },
   summaries
-}, null, 2) + '\\n');
+}, null, 2) + '\n');
