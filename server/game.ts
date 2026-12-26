@@ -48,17 +48,24 @@ export class Game {
     }
     if(this.hazard && this.elapsed>=this.hazard.start+3) this.hazard=null;
   }
-  tick(dt=STEP) { if(this.phase==='countdown'){this.countdown-=dt;if(this.countdown<=0)this.phase='playing';return} if(this.phase!=='playing')return; this.elapsed+=dt; this.zone=Math.max(2.2,11-8.8*this.elapsed/180);
+  tick(dt=STEP) { if(this.phase==='countdown'){this.countdown-=dt;if(this.countdown<=0)this.phase='playing';return} if(this.phase!=='playing')return; const oldBridge=this.bridge; this.elapsed+=dt; this.zone=Math.max(2.2,11-8.8*this.elapsed/180);
     this.hazards();
     const gust=this.hazard?.kind==='wind'&&this.elapsed>=this.hazard.start ? this.hazard.direction*(1.4+this.elapsed/160) : 0;
     this.collapseClock-=dt; if(!this.hazard&&this.nextEvent-this.elapsed>5&&this.elapsed>15&&this.collapseClock<=0){const candidates=this.tiles.filter(t=>t.status==='solid'&&Math.hypot(t.x,t.z)>2.5);if(candidates.length){const t=candidates[Math.floor(this.random()*candidates.length)];this.warn(t,3);for(const n of this.tiles) if(n.status==='solid'&&Math.hypot(n.x-t.x,n.z-t.z)<2.1&&this.random()<.3)this.warn(n,4.5)}this.collapseClock=Math.max(1.5,5-this.elapsed/55)}
     for(const t of this.tiles) if(t.status==='warning'&&this.elapsed>=t.deadline)t.status='gone';
-    for(const p of this.players.values()) {if(!p.alive)continue;const input=p.input;p.x+=(input.x*6+gust*(p.grounded?1:1.35))*dt;p.z+=input.z*6*dt;if(input.x||input.z)p.angle=Math.atan2(input.x,input.z);if(input.jump&&p.grounded){p.vy=gust?6.8:7.5;p.grounded=false}input.jump=false;p.vy-=18*dt;const previous=p.y;p.y+=p.vy*dt;const along=p.x*Math.cos(this.sweep)+p.z*Math.sin(this.sweep);
+    for(const p of this.players.values()) {if(!p.alive)continue;// Only carry grounded riders over holes. Solid ground takes precedence.
+    const onDeck=Math.abs(p.x-oldBridge)<=1.45 && Math.abs(p.z)<=.65;
+    if(p.grounded && onDeck && !this.tiles.some(t=>t.status!=='gone' && Math.abs(t.x-p.x)<=1 && Math.abs(t.z-p.z)<=1)){
+      p.x+=this.bridge-oldBridge;
+    }
+    const input=p.input;p.x+=(input.x*6+gust*(p.grounded?1:1.35))*dt;p.z+=input.z*6*dt;if(input.x||input.z)p.angle=Math.atan2(input.x,input.z);if(input.jump&&p.grounded){p.vy=gust?6.8:7.5;p.grounded=false}input.jump=false;p.vy-=18*dt;const previous=p.y;p.y+=p.vy*dt;const along=p.x*Math.cos(this.sweep)+p.z*Math.sin(this.sweep);
     const across=p.z*Math.cos(this.sweep)-p.x*Math.sin(this.sweep);
-    if(this.rotating && Math.abs(along)<Math.min(5,this.zone) && Math.abs(across)<.24 && p.grounded && p.y===0){
+    if(this.rotating && Math.abs(along)<Math.min(5,this.zone) && Math.abs(across)<.24 && p.grounded && previous===0){
       p.x-=Math.sin(this.sweep)*.55;
       p.z+=Math.cos(this.sweep)*.55;
+      // Start above the surface so the next descending crossing can land.
       p.vy=3;
+      p.y=previous+p.vy*dt;
       p.grounded=false;
     }
     const ground=(Math.abs(p.x-this.bridge)<1.45&&Math.abs(p.z)<.65||this.tiles.some(t=>t.status!=='gone'&&Math.abs(t.x-p.x)<=1&&Math.abs(t.z-p.z)<=1))&&Math.hypot(p.x,p.z)<=this.zone;if(ground&&previous>=0&&p.y<=0&&p.vy<=0){p.y=0;p.vy=0;p.grounded=true}else if(!ground)p.grounded=false;if(p.y< -4)p.alive=false; }
