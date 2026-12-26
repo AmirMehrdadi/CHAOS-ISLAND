@@ -42,3 +42,35 @@ test('solo sessions are isolated and can be stopped', async () => {
     assert.notEqual(first.players[0], second.players[0]);
   } finally { a.close(); b.close(); }
 });
+
+test('complete solo round reaches a defined timeout or last survivor', () => {
+  const game = new Game(() => 0.5);
+  game.add('human', 'Human');
+  const ids = ['one', 'two', 'three'];
+  ids.forEach(id => game.add(id, id));
+  game.begin();
+  const movement = new Map(ids.map(id => [id, 0]));
+  for (let i = 0; i < 5000 && game.phase !== 'result'; i++) {
+    updateBots(game, ids);
+    for (const id of ids) {
+      const bot = game.players.get(id);
+      if (bot.alive && Math.hypot(bot.input.x, bot.input.z) > 0.1) movement.set(id, movement.get(id) + 1);
+    }
+    game.tick();
+  }
+  assert.equal(game.phase, 'result');
+  assert.ok(game.winner || game.elapsed >= 240 || [...game.players.values()].every(player => !player.alive));
+  for (const id of ids) assert.ok(movement.get(id) > 20, `${id} moves during the match`);
+});
+
+test('jump, landing and final elimination feedback are detected and mute suppresses tones', async () => {
+  const { playerFeedback, playTone } = await import('../src/feedback.js');
+  const grounded = { grounded: true, y: 0, alive: true };
+  const airborne = { grounded: false, y: 1, alive: true };
+  assert.deepEqual(playerFeedback(grounded, airborne), ['jump']);
+  assert.deepEqual(playerFeedback(airborne, grounded), ['land']);
+  assert.deepEqual(playerFeedback(airborne, { ...airborne, alive: false }), ['eliminated']);
+  let tones = 0;
+  playTone(true, () => tones++); assert.equal(tones, 0);
+  playTone(false, () => tones++); assert.equal(tones, 1);
+});

@@ -27,23 +27,26 @@ export function createSolo(name, onSnapshot) {
 }
 
 export function updateBots(game, bots) {
-    if (game.phase === 'playing') {
-      for (const id of bots) {
-        const bot = game.players.get(id);
-        if (!bot.alive) continue;
-        // Choose nearby intact terrain inside the current safe zone.
-        const choices = game.tiles.filter(tile => tile.status === 'solid' && Math.hypot(tile.x, tile.z) < game.zone - 1);
-        choices.sort((a, b) => {
-          const score = tile => Math.hypot(tile.x - bot.x, tile.z - bot.z) + Math.hypot(tile.x, tile.z) * 0.3;
-          return score(a) - score(b);
-        });
-        const target = choices[0];
-        if (!target) continue;
-        const dx = target.x - bot.x, dz = target.z - bot.z;
-        const distance = Math.hypot(dx, dz);
-        const under = game.tiles.find(tile => Math.abs(tile.x - bot.x) <= 1 && Math.abs(tile.z - bot.z) <= 1 && tile.status !== 'gone');
-        const moving = distance > 0.35;
-        game.input(id, { x: moving ? dx / distance : 0, z: moving ? dz / distance : 0, jump: moving && bot.grounded && (!under || under.status === 'warning') });
-      }
+  if (game.phase !== 'playing') return;
+  bots.forEach((id, index) => {
+    const bot = game.players.get(id);
+    if (!bot?.alive) return;
+    const choices = game.tiles.filter(tile => tile.status === 'solid' && Math.hypot(tile.x, tile.z) < game.zone - 1);
+    if (!choices.length) return;
+    const under = game.tiles.find(tile => Math.abs(tile.x - bot.x) <= 1 && Math.abs(tile.z - bot.z) <= 1 && tile.status !== 'gone');
+    const inDanger = !under || under.status === 'warning' || Math.hypot(bot.x, bot.z) > game.zone - 1;
+    let target;
+    if (inDanger) {
+      target = choices.reduce((best, tile) => Math.hypot(tile.x - bot.x, tile.z - bot.z) < Math.hypot(best.x - bot.x, best.z - bot.z) ? tile : best);
+    } else {
+      // Periodically pick a nearby safe tile, with a different sequence per bot.
+      const nearby = choices.filter(tile => Math.hypot(tile.x - bot.x, tile.z - bot.z) <= 4.1);
+      const available = nearby.length ? nearby : choices;
+      target = available[(Math.floor(game.elapsed / 4) + index * 3) % available.length];
     }
+    const dx = target.x - bot.x, dz = target.z - bot.z;
+    const distance = Math.hypot(dx, dz);
+    const moving = distance > 0.35;
+    game.input(id, { x: moving ? dx / distance : 0, z: moving ? dz / distance : 0, jump: moving && bot.grounded && (!under || under.status === 'warning') });
+  });
 }
