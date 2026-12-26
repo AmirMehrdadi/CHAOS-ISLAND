@@ -80,6 +80,10 @@ test('real clients: capacity, start, reconnection, elimination and rematch', { t
   host.send('rematch');
   await waitFor(() => hostState.current?.players.find(p=>p.id===host.sessionId)?.ready, 'host vote');
   assert.equal(hostState.current.phase, 'result');
+  host.send('rematch');
+  await waitFor(() => hostState.current?.players.find(p=>p.id===host.sessionId)?.ready === false, 'host cancels rematch vote');
+  host.send('rematch');
+  await waitFor(() => hostState.current?.players.find(p=>p.id===host.sessionId)?.ready, 'host votes again');
   reconnected.send('rematch');
   await waitFor(() => hostState.current?.players.find(p=>p.id===host.sessionId)?.ready && hostState.current?.players.find(p=>p.id===guestId)?.ready, 'two rematch votes');
   assert.equal(hostState.current.phase,'result');
