@@ -60,7 +60,7 @@ export class Game {
   updateFinalIsland() {
     if(this.elapsed<180)return;
     if(!this.finalIslandCollapseStarted){
-      const outer=['-2,0','2,0','0,-2','0,2'];
+      const outer=['-1,0','1,0','0,-1','0,1'];
       for(let i=outer.length-1;i>0;i--){const j=Math.floor(this.random()*(i+1));[outer[i],outer[j]]=[outer[j],outer[i]];}
       this.finalIslandOrder=[...outer,'0,0'];
       this.finalIslandCollapseStarted=true;
