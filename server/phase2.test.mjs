@@ -94,8 +94,9 @@ test('QA-10: close player contact creates a bounded shove with cooldown',()=>{
   assert.equal(a.bumpSeq,1);
   assert.equal(b.bumpSeq,1);
   assert.equal(a.bumpCooldown,.55);
+  a.x=0;a.z=0;b.x=.5;b.z=0;
   game.tick();
-  assert.equal(a.bumpSeq,1,'cooldown prevents sticky repeated bumps');
+  assert.equal(a.bumpSeq,1,'cooldown prevents sticky repeated bumps even if contact persists');
 });
 
 test('QA-11: seeded hazard rotation includes wave, rocks, wind and quake with telegraphed targets',()=>{
