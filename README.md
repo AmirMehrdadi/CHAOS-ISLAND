@@ -56,3 +56,11 @@ npm run build
 Current limitations: the simulation is a fixed-step approximation without latency compensation or persistence; room codes are private invitations, not passwords. Players can deliberately share codes. The renderer uses simplified terrain and no asset streaming. Network and mobile performance should be tested on target devices and networks.
 
 The multiplayer test starts a local server and opens real WebSocket connections, so it requires permission to listen on a loopback port. It covers room capacity, start, reconnection, an elimination, winner selection and a rematch.
+
+## Production dependency review
+
+The production lockfile resolves @colyseus/ws-transport 0.15.3 through @colyseus/core 0.15.57 to nanoid 2.1.11. npm reports one high finding and two inherited moderate findings. Invalid generator sizes can cause unpredictable IDs, integer overflow or nontermination. Core calls the default generator with size 9 for room, session, process, IPC and reconnection IDs. The game exposes no size parameter. The separate PostCSS copy is 3.3.20.
+
+Core expects a callable default export and declares ^2.0.0. The audited fixes require at least 3.3.18 with named exports. Plan a coordinated migration of core, transport, schema and client SDK in a staging branch. npm suggests core 0.18.30 and transport 0.18.5. Verify peers, update lifecycle hooks and retest room lookup, joining, reconnect and rematch before releasing both ends together. Require a clean production audit.
+
+Supply PORT in the server process environment. Vite reads .env files separately. Forward /room/, /matchmake/ and socket upgrades on the same public origin. Check that the Pages variable is populated before building.

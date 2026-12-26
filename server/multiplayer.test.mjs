@@ -33,6 +33,8 @@ test('real clients: capacity, start, reconnection, elimination and rematch', { t
     child.kill('SIGKILL');
   });
   await waitFor(() => output.includes('"event":"listening"') || (child.exitCode !== null && (()=>{throw new Error(output)})()), 'server startup');
+  const invalid = await fetch(`http://127.0.0.1:${port}/room/%`);
+  assert.equal(invalid.status, 400);
   const client = new Client(`ws://127.0.0.1:${port}`);
   const host = await client.create('island', { name: 'Host' }); rooms.push(host);
   const hostState = watch(host);
