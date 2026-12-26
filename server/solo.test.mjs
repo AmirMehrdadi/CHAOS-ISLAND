@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Game } from './game.ts';
+import { Game, getSafeZoneRadius, SUDDEN_DEATH_START, FINAL_ZONE_RADIUS, FINAL_PLATFORM_RADIUS } from './game.ts';
 import { updateBots, createSolo } from '../src/solo.js';
 
 test('all three bots move, jump from warnings and seek safe ground', () => {
@@ -77,7 +77,6 @@ test('jump, landing and final elimination feedback are detected and mute suppres
 
 
 test('sudden death is telegraphed, reachable, and holds a stable central island', () => {
-  const { getSafeZoneRadius, SUDDEN_DEATH_START, FINAL_ZONE_RADIUS, FINAL_PLATFORM_RADIUS } = requireGameConstants();
   assert.equal(SUDDEN_DEATH_START, 150);
   assert.ok(getSafeZoneRadius(150) > FINAL_ZONE_RADIUS);
   assert.equal(getSafeZoneRadius(180), FINAL_ZONE_RADIUS);
@@ -132,11 +131,3 @@ test('timeout with multiple survivors is a draw, never a survival-score win', ()
   assert.equal(game.resultReason, 'timeout_draw');
 });
 
-function requireGameConstants() {
-  return {
-    getSafeZoneRadius: (elapsed) => elapsed < 180 ? Math.max(2.2, 11 - 8.8 * elapsed / 180) : 2.2,
-    SUDDEN_DEATH_START: 150,
-    FINAL_ZONE_RADIUS: 2.2,
-    FINAL_PLATFORM_RADIUS: 2.01
-  };
-}
