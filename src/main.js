@@ -30,7 +30,7 @@ root.innerHTML=`<div id="count" class="hidden"></div><div class="hud"><div class
 const $=s=>document.querySelector(s), show=(s,on)=>$(s).classList.toggle('hidden',!on);
 const scene=new THREE.Scene();scene.background=new THREE.Color('#a9dcd3');scene.fog=new THREE.Fog('#a9dcd3',35,85);
 const camera=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,150);camera.position.set(0,20,27);camera.lookAt(innerWidth>=950?-8:0,0,0);
-const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});let quality=Math.min(devicePixelRatio,1.5);renderer.setPixelRatio(quality);renderer.setSize(innerWidth,innerHeight);renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;root.prepend(renderer.domElement);
+let renderer=null,rendererError=null;let quality=Math.min(devicePixelRatio,1.5);try{renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(quality);renderer.setSize(innerWidth,innerHeight);renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;root.prepend(renderer.domElement);}catch(error){rendererError=error;const notice=document.createElement('div');notice.setAttribute('role','alert');notice.style.cssText='position:fixed;inset:0 0 auto;z-index:1000;padding:16px;background:#351f24;color:#fff;text-align:center;font:600 14px/1.5 system-ui';notice.textContent='3D graphics are unavailable in this browser. Enable WebGL/WebGL2 or try a supported, up-to-date browser. The match cannot start on this device.';document.body.append(notice);}
 scene.add(new THREE.HemisphereLight('#d9fff0','#315b50',2.1));const sun=new THREE.DirectionalLight('#fff0c7',3.2);sun.position.set(-12,22,10);scene.add(sun);
 const mat=c=>new THREE.MeshStandardMaterial({color:c,roughness:.8});const grass=mat('#68a86e'),sand=mat('#e6c982'),rock=mat('#647d78'),leaf=mat('#236b54'),trunk=mat('#79563a');
 const world=createWorld(scene), effects=createCollapseEffects(scene);
@@ -80,7 +80,7 @@ room={sessionId:'preview'};
 renderState();
 room=null;
 state=null;
-async function connect(create){audio.unlock();$('#error').textContent='Connecting…';try{const name=$('#name').value.trim().slice(0,16);if(create)room=await client.create('island',{name});else {const code=$('#roomcode').value.trim().toUpperCase();if(!/^[A-Z2-9]{6}$/.test(code))throw Error('Enter a valid six-character room code');const url=endpoint.replace(/^ws/,'http').replace(/\/$/,'');const response=await fetch(`${url}/room/${encodeURIComponent(code)}`);const result=await response.json();if(!result.roomId)throw Error('Room not found or full');room=await client.joinById(result.roomId,{name});}bindRoom();}catch(e){$('#error').textContent=e.message||'Could not connect to server.'}}
+async function connect(create){if(!renderer){$('#error').textContent='3D graphics are unavailable. Enable WebGL/WebGL2 and reload.';return}audio.unlock();$('#error').textContent='Connecting…';try{const name=$('#name').value.trim().slice(0,16);if(create)room=await client.create('island',{name});else {const code=$('#roomcode').value.trim().toUpperCase();if(!/^[A-Z2-9]{6}$/.test(code))throw Error('Enter a valid six-character room code');const url=endpoint.replace(/^ws/,'http').replace(/\/$/,'');const response=await fetch(`${url}/room/${encodeURIComponent(code)}`);const result=await response.json();if(!result.roomId)throw Error('Room not found or full');room=await client.joinById(result.roomId,{name});}bindRoom();}catch(e){$('#error').textContent=e.message||'Could not connect to server.'}}
 function bindRoom(){camera.lookAt(0,0,0);show('#lobby',false);room.onMessage('snapshot',snapshot=>{state=snapshot;renderState()});room.onLeave(async code=>{if(code===1000){location.reload();return}$('#phase').textContent='CONNECTION LOST · RECONNECTING';try{room=await client.reconnect(room.reconnectionToken);bindRoom()}catch{show('#lobby',true);show('#waiting',false);show('#result',false);$('#error').textContent='Connection lost. Please join again.'}});room.onError((code,message)=>{$('#error').textContent=message||`Connection error ${code}`});}
 const inviteCode = new URLSearchParams(location.search).get('room');
 if (inviteCode && /^[A-Z2-9]{6}$/.test(inviteCode.toUpperCase())) $('#roomcode').value = inviteCode.toUpperCase();
@@ -120,7 +120,7 @@ function roster(players,host){
     return row;
   }));
 }
-$('#solo').onclick=()=>{camera.lookAt(0,0,0);audio.unlock();show('#lobby',false);room=createSolo($('#name').value.trim().slice(0,16), snapshot=>{state=snapshot;renderState()},$('#difficulty').value);};
+$('#solo').onclick=()=>{if(!renderer){$('#error').textContent='3D graphics are unavailable. Enable WebGL/WebGL2 and reload.';return}camera.lookAt(0,0,0);audio.unlock();show('#lobby',false);room=createSolo($('#name').value.trim().slice(0,16), snapshot=>{state=snapshot;renderState()},$('#difficulty').value);};
 $('#host').onclick=()=>connect(true);$('#join').onclick=()=>connect(false);$('#copyInvite').onclick=async()=>{const url=new URL(location.href);url.searchParams.set('room',state.code);try{await navigator.clipboard.writeText(url.href);$('#inviteFeedback').textContent='Invite link copied';}catch{$('#inviteFeedback').textContent=url.href}};$('#start').onclick=()=>room?.send('start');$('#again').onclick=()=>room?.send('rematch');
 function renderState(){if(!state)return;const {players,tiles,phase}=state;show('#waiting',phase==='lobby'||(phase==='countdown'&&state.countdown>3));
 show('#count',phase==='countdown'&&state.countdown<=3);
@@ -162,5 +162,5 @@ const stretch=p.grounded?bounce:Math.min(.12,Math.max(0,p.y)*.09);
 g.scale.set(1-stretch,1+stretch,1-stretch)}const focus=state?.players.find(p=>p.id===room?.sessionId&&p.alive) || state?.players.find(p=>p.alive);
 const me=avatars.get(focus?.id);if(me){camera.position.x=THREE.MathUtils.damp(camera.position.x,me.position.x,2,dt);camera.position.z=THREE.MathUtils.damp(camera.position.z,me.position.z+22,3,dt);
 camera.position.y=THREE.MathUtils.damp(camera.position.y,18,3,dt);
-camera.lookAt(camera.position.x,0,camera.position.z-22)}if(shake>0){shake-=dt;camera.position.x+=(Math.random()-.5)*shake}renderer.render(scene,camera)}requestAnimationFrame(loop);
-addEventListener('resize',()=>{if(!state)camera.lookAt(innerWidth>=950?-8:0,0,0);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+camera.lookAt(camera.position.x,0,camera.position.z-22)}if(shake>0){shake-=dt;camera.position.x+=(Math.random()-.5)*shake}if(renderer)renderer.render(scene,camera)}requestAnimationFrame(loop);
+addEventListener('resize',()=>{if(!state)camera.lookAt(innerWidth>=950?-8:0,0,0);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();if(renderer)renderer.setSize(innerWidth,innerHeight)});
