@@ -32,6 +32,9 @@ jobs:
         run: npm run typecheck
       - name: Test
         run: npm test
+      - name: Seeded bot simulation (100 seeds per difficulty)
+        if: github.event_name == 'pull_request'
+        run: npm run qa:simulate
       - name: Build
         env:
           VITE_SERVER_URL: ${{ vars.VITE_SERVER_URL }}
