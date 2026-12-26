@@ -85,7 +85,7 @@ test('sudden death is telegraphed, reachable, and holds a stable central island'
   const game = new Game(() => 0.5);
   game.add('a', 'A');
   game.add('b', 'B');
-  game.elapsed = 200;
+  game.elapsed = 180;
   game.zone = FINAL_ZONE_RADIUS;
   game.nextEvent = 300;
   game.players.get('a').x = 0; game.players.get('a').z = 0;
@@ -94,8 +94,13 @@ test('sudden death is telegraphed, reachable, and holds a stable central island'
   game.tick();
   const platform = game.tiles.filter(tile => Math.hypot(tile.x, tile.z) <= FINAL_PLATFORM_RADIUS);
   assert.equal(platform.length, 5, 'the center and four cardinal tiles form the final island');
-  assert.ok(platform.every(tile => tile.status === 'solid'), 'the final island is protected from random collapse');
+  assert.equal(platform.filter(tile => tile.status === 'warning').length, 1, 'one outer tile warns at a time');
+  assert.equal(platform.find(tile => tile.id === '0,0').status, 'solid', 'the center remains available while outer tiles fall');
+  for (let i = 0; i < 82; i++) game.tick();
+  assert.equal(platform.filter(tile => tile.status === 'gone').length, 1, 'the first warned tile collapses after its readable grace period');
+  assert.equal(platform.find(tile => tile.id === '0,0').status, 'solid', 'the last refuge is still reachable after the first collapse');
   assert.equal(game.suddenDeath, true);
+  assert.equal(game.finalIslandCollapseStarted, true);
 });
 
 test('same-tick elimination remains a true draw regardless of previous jumping or grounded time', () => {
