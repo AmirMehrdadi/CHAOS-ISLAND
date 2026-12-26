@@ -29,7 +29,9 @@ jobs:
       - name: Build
         env:
           VITE_SERVER_URL: ${{ vars.VITE_SERVER_URL }}
-        run: npm run build
+        run: |
+          node -e "const url = new URL(process.env.VITE_SERVER_URL); if (url.protocol !== 'wss:' || url.pathname !== '/' || url.search || url.hash || url.username || url.password) throw Error('Set VITE_SERVER_URL to the public WSS origin')"
+          npm run build
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:

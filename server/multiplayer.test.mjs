@@ -49,6 +49,11 @@ test('real clients: capacity, start, reconnection, elimination and rematch', { t
   for (const room of rooms.splice(2)) await room.leave();
   await waitFor(() => hostState.current?.players.length === 2, 'two players');
   host.send('start');
+  await delay(150);
+  assert.equal(hostState.current.phase,'lobby');
+  guest.send('ready');
+  await waitFor(()=>hostState.current.players.find(p=>p.id===guest.sessionId)?.ready,'guest ready');
+  host.send('start');
   await waitFor(() => hostState.current?.phase === 'playing' && guestState.current?.phase === 'playing', 'both players start', 8000);
   await waitFor(() => hostState.current.hazard && guestState.current.hazard, 'shared hazard warning', 16000);
   assert.deepEqual(hostState.current.hazard, guestState.current.hazard);

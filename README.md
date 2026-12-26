@@ -64,3 +64,7 @@ The production lockfile resolves @colyseus/ws-transport 0.15.3 through @colyseus
 Core expects a callable default export and declares ^2.0.0. The audited fixes require at least 3.3.18 with named exports. Plan a coordinated migration of core, transport, schema and client SDK in a staging branch. npm suggests core 0.18.30 and transport 0.18.5. Verify peers, update lifecycle hooks and retest room lookup, joining, reconnect and rematch before releasing both ends together. Require a clean production audit.
 
 Supply PORT in the server process environment. Vite reads .env files separately. Forward /room/, /matchmake/ and socket upgrades on the same public origin. Check that the Pages variable is populated before building.
+
+## Beta launch
+
+Deploy render.yaml as a Render Blueprint from main. The free instance sleeps when idle. For continuous availability use an existing always-on Docker host. Keep one replica. Open the assigned HTTPS origin and check for the island server response. Set the Pages Actions variable VITE_SERVER_URL to the same origin with wss:// and run the Pages workflow. Verify the public beta by copying a room invitation into a second browser, joining, selecting Ready and starting from the host. Check both results and vote for a rematch.

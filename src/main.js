@@ -9,13 +9,27 @@ import { createAudio } from './audio.js';
 import { createWorld, createCollapseEffects } from './world.js';
 
 const root=document.querySelector('#game');
-root.innerHTML=`<div id="count" class="hidden"></div><div class="hud"><div class="top"><div><div class="brand">CHAOS<span> ISLAND</span></div><div class="eyebrow">LAST ONE STANDING</div></div><div class="stats"><button class="pill sound" id="mute" aria-pressed="false">SOUND ON</button><div class="pill">SURVIVORS <b id="survivors">0</b>/6</div><div class="pill">TIME <b id="clock">04:00</b></div></div></div><div class="bottom"><div><div class="status" id="phase">FIND YOUR FRIENDS</div><div class="hint">WASD / ARROWS to move · SPACE to jump<br>Stay inside the safe zone.</div></div><div class="pill" id="roomlabel">PRIVATE ROOM</div></div></div>
-<div class="panel" id="lobby"><div class="eyebrow">A VERY BAD PLACE TO MAKE FRIENDS</div><h1>CHAOS<br><em>ISLAND</em></h1><p>The island is shrinking. The ground is getting weird. Be the last one standing.</p><div class="actions"><input class="field" id="name" maxlength="16" placeholder="YOUR NAME"><label>Solo difficulty <select class="field" id="difficulty"><option>Easy</option><option selected>Normal</option><option>Hard</option><option>INSANE</option></select></label><button class="btn" id="solo">PLAY SOLO · 3 BOTS</button><button class="btn secondary" id="host">CREATE PRIVATE ROOM</button><input class="field" id="roomcode" maxlength="6" placeholder="ROOM CODE"><button class="btn secondary" id="join">JOIN ROOM</button><div class="eyebrow">PRIVATE ROOMS · 2–6 PLAYERS</div></div><p id="error" role="alert"></p></div>
-<div class="panel hidden" id="waiting"><div class="eyebrow" id="waitingLabel">PRIVATE ROOM</div><h1 id="code">------</h1><p id="shareHint">Share this code with friends.</p><button class="btn secondary" id="copyInvite">COPY INVITE LINK</button><p id="roster"></p><button class="btn" id="start">START GAME</button><p id="waitingStatus">Waiting for at least 2 players</p></div>
+root.innerHTML=`<div id="count" class="hidden"></div><div class="hud"><div class="top"><div><div class="brand">CHAOS<span> ISLAND</span></div><div class="eyebrow">LAST ONE STANDING</div></div><div class="stats"><button class="pill sound" id="mute" aria-pressed="false">SOUND ON</button><div class="pill">SURVIVORS <b id="survivors">0</b></div><div class="pill">TIME <b id="clock">04:00</b></div></div></div><div class="bottom"><div><div class="status" id="phase">FIND YOUR FRIENDS</div><div class="hint">WASD / ARROWS to move · SPACE to jump<br>Stay inside the safe zone.</div></div><div class="pill" id="roomlabel">PRIVATE ROOM</div></div></div>
+<div class="panel" id="lobby">
+<div class="eyebrow">LAST ONE STANDING</div><h1>CHAOS<br><em>ISLAND</em></h1>
+<p>Jump the sweep, dodge falling rocks and stay inside the shrinking ring.</p>
+<div class="actions">
+<input class="field" id="name" maxlength="16" placeholder="YOUR NAME" aria-label="Player name">
+<div id="modes" class="actions"><button class="btn" id="chooseSolo">PLAY SOLO</button><button class="btn secondary" id="friends">PLAY WITH FRIENDS</button></div>
+<div class="actions hidden" id="soloMenu">
+<label for="difficulty" class="eyebrow">Three bots · Choose difficulty</label>
+<select class="field" id="difficulty"><option>Easy</option><option selected>Normal</option><option>Hard</option><option>INSANE</option></select>
+<div id="description"></div><button class="btn" id="solo">START SOLO</button></div>
+<div class="actions hidden" id="online">
+<button class="btn" id="host">CREATE PRIVATE ROOM</button>
+<input class="field" id="roomcode" maxlength="6" placeholder="ROOM CODE" aria-label="Room code">
+<button class="btn secondary" id="join">JOIN ROOM</button><div class="eyebrow">PRIVATE ROOMS · 2–6 PLAYERS</div></div>
+<button class="btn secondary hidden" id="back">BACK</button></div><p id="error" role="alert"></p></div>
+<div class="panel hidden" id="waiting"><div class="eyebrow" id="waitingLabel">PRIVATE ROOM</div><h1 id="code">------</h1><p id="shareHint">Share this code with friends.</p><button class="btn secondary" id="copyInvite">COPY INVITE LINK</button><output id="inviteFeedback"></output><p id="roster"></p><button class="btn hidden" id="ready">READY</button><button class="btn" id="start">START GAME</button><p id="waitingStatus">Waiting for at least 2 players</p></div>
 <div class="panel hidden" id="result"><div class="eyebrow">ROUND COMPLETE</div><h1 id="resultTitle"></h1><p id="resultText"></p><button class="btn" id="again">REMATCH</button><p id="readyStatus"></p></div><div class="mobile-controls hidden" id="controls"><div class="stick" id="stick"></div><button class="jump" id="jump">JUMP</button></div>`;
 const $=s=>document.querySelector(s), show=(s,on)=>$(s).classList.toggle('hidden',!on);
 const scene=new THREE.Scene();scene.background=new THREE.Color('#a9dcd3');scene.fog=new THREE.Fog('#a9dcd3',35,85);
-const camera=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,150);camera.position.set(0,20,27);camera.lookAt(0,0,0);
+const camera=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,150);camera.position.set(0,20,27);camera.lookAt(innerWidth>=950?-8:0,0,0);
 const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});let quality=Math.min(devicePixelRatio,1.5);renderer.setPixelRatio(quality);renderer.setSize(innerWidth,innerHeight);renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;root.prepend(renderer.domElement);
 scene.add(new THREE.HemisphereLight('#d9fff0','#315b50',2.1));const sun=new THREE.DirectionalLight('#fff0c7',3.2);sun.position.set(-12,22,10);scene.add(sun);
 const mat=c=>new THREE.MeshStandardMaterial({color:c,roughness:.8});const grass=mat('#68a86e'),sand=mat('#e6c982'),rock=mat('#647d78'),leaf=mat('#236b54'),trunk=mat('#79563a');
@@ -67,18 +81,61 @@ renderState();
 room=null;
 state=null;
 async function connect(create){audio.unlock();$('#error').textContent='Connecting…';try{const name=$('#name').value.trim().slice(0,16);if(create)room=await client.create('island',{name});else {const code=$('#roomcode').value.trim().toUpperCase();if(!/^[A-Z2-9]{6}$/.test(code))throw Error('Enter a valid six-character room code');const url=endpoint.replace(/^ws/,'http').replace(/\/$/,'');const response=await fetch(`${url}/room/${encodeURIComponent(code)}`);const result=await response.json();if(!result.roomId)throw Error('Room not found or full');room=await client.joinById(result.roomId,{name});}bindRoom();}catch(e){$('#error').textContent=e.message||'Could not connect to server.'}}
-function bindRoom(){show('#lobby',false);room.onMessage('snapshot',snapshot=>{state=snapshot;renderState()});room.onLeave(async code=>{if(code===1000){location.reload();return}$('#phase').textContent='CONNECTION LOST · RECONNECTING';try{room=await client.reconnect(room.reconnectionToken);bindRoom()}catch{show('#lobby',true);show('#waiting',false);show('#result',false);$('#error').textContent='Connection lost. Please join again.'}});room.onError((code,message)=>{$('#error').textContent=message||`Connection error ${code}`});}
+function bindRoom(){camera.lookAt(0,0,0);show('#lobby',false);room.onMessage('snapshot',snapshot=>{state=snapshot;renderState()});room.onLeave(async code=>{if(code===1000){location.reload();return}$('#phase').textContent='CONNECTION LOST · RECONNECTING';try{room=await client.reconnect(room.reconnectionToken);bindRoom()}catch{show('#lobby',true);show('#waiting',false);show('#result',false);$('#error').textContent='Connection lost. Please join again.'}});room.onError((code,message)=>{$('#error').textContent=message||`Connection error ${code}`});}
 const inviteCode = new URLSearchParams(location.search).get('room');
 if (inviteCode && /^[A-Z2-9]{6}$/.test(inviteCode.toUpperCase())) $('#roomcode').value = inviteCode.toUpperCase();
 $('#mute').onclick=()=>{muted=!muted;audio.setMuted(muted);$('#mute').textContent=muted?'SOUND OFF':'SOUND ON';$('#mute').setAttribute('aria-pressed',String(muted));};
-$('#solo').onclick=()=>{audio.unlock();show('#lobby',false);room=createSolo($('#name').value.trim().slice(0,16), snapshot=>{state=snapshot;renderState()},$('#difficulty').value);};
-$('#host').onclick=()=>connect(true);$('#join').onclick=()=>connect(false);$('#copyInvite').onclick=async()=>{const url=new URL(location.href);url.searchParams.set('room',state.code);try{await navigator.clipboard.writeText(url.href);$('#waitingStatus').textContent='Invite link copied';}catch{$('#waitingStatus').textContent=url.href}};$('#start').onclick=()=>room?.send('start');$('#again').onclick=()=>room?.send('rematch');
+const levels = {
+  Easy:['#76ebc3','Slower reactions and occasional missed jumps.'],
+  Normal:['#cdf377','Bots explore and dodge collapsing tiles.'],
+  Hard:['#ffc46c','Bots seek escape routes and anticipate gusts.'],
+  INSANE:['#ff9288','Bots predict bar crossings and counter wind precisely.']
+};
+function menu(mode){
+  for(const id of ['modes','soloMenu','online']) show('#'+id,id===mode);
+  show('#back',mode!=='modes');
+  $('#error').textContent='';
+}
+$('#difficulty').onchange=()=>{
+  const [color,description]=levels[$('#difficulty').value];
+  $('#difficulty').style.color=color;
+  $('#description').textContent=description;
+};
+$('#difficulty').onchange();
+$('#chooseSolo').onclick=()=>menu('soloMenu');
+$('#friends').onclick=()=>menu('online');
+$('#back').onclick=()=>menu('modes');
+if($('#roomcode').value)menu('online');
+$('#ready').onclick=()=>room.send('ready');
+let rosterKey='';
+function roster(players,host){
+  const key=JSON.stringify([host,room.sessionId,players.map(p=>[p.id,p.name,p.color,p.connected,p.ready])]);
+  if(key===rosterKey)return;
+  rosterKey=key;
+  $('#roster').replaceChildren(...players.map(p=>{
+    const row=document.createElement('span');
+    row.style.borderLeftColor=p.color;
+    const status=!p.connected?'Reconnecting':p.id===host?'Host':p.ready?'Ready':'Waiting';
+    row.textContent=p.name+(p.id===room.sessionId?' (you)':'')+' · '+status;
+    return row;
+  }));
+}
+$('#solo').onclick=()=>{camera.lookAt(0,0,0);audio.unlock();show('#lobby',false);room=createSolo($('#name').value.trim().slice(0,16), snapshot=>{state=snapshot;renderState()},$('#difficulty').value);};
+$('#host').onclick=()=>connect(true);$('#join').onclick=()=>connect(false);$('#copyInvite').onclick=async()=>{const url=new URL(location.href);url.searchParams.set('room',state.code);try{await navigator.clipboard.writeText(url.href);$('#inviteFeedback').textContent='Invite link copied';}catch{$('#inviteFeedback').textContent=url.href}};$('#start').onclick=()=>room?.send('start');$('#again').onclick=()=>room?.send('rematch');
 function renderState(){if(!state)return;const {players,tiles,phase}=state;show('#waiting',phase==='lobby'||(phase==='countdown'&&state.countdown>3));
 show('#count',phase==='countdown'&&state.countdown<=3);
 $('#count').textContent=Math.max(1,Math.ceil(state.countdown));
 $('#result').classList.toggle('won',phase==='result'&&state.winner===room.sessionId);
-show('#result',phase==='result');show('#controls',phase==='playing');$('#code').textContent=state.code;$('#roomlabel').textContent=phase==='preview'?'PRIVATE ROOM':state.solo?'SOLO · 3 BOTS':'ROOM '+state.code;$('#roster').textContent=players.map(p=>`${p.name}${p.connected?'':' (reconnecting)'}`).join(' · ');$('#waitingLabel').textContent=state.solo?'SOLO MATCH':'PRIVATE ROOM';$('#shareHint').style.display=state.solo?'none':'';$('#copyInvite').style.display=state.solo?'none':'';$('#waitingStatus').textContent=phase==='countdown'?`Starting in ${Math.max(1,Math.ceil(state.countdown))}…`:players.length<2?'Waiting for at least 2 players':state.host===room.sessionId?'Everyone ready?':'Waiting for host to start';$('#start').style.display=phase==='lobby'&&state.host===room.sessionId?'':'none';$('#start').disabled=players.length<2;$('#survivors').textContent=players.filter(p=>p.alive).length;const left=Math.max(0,240-state.elapsed);$('#clock').textContent=`${String(Math.floor(left/60)).padStart(2,'0')}:${String(Math.floor(left%60)).padStart(2,'0')}`;$('#phase').textContent=phase==='preview'?'FIND YOUR FRIENDS':phase==='playing'?'SURVIVE THE COLLAPSE':phase.toUpperCase();ring.scale.setScalar(state.zone/11);
-if(phase==='result'){$('#resultTitle').textContent=state.winner===room.sessionId?'YOU SURVIVED':state.winner?'YOU FELL OFF':'DRAW';const winner=players.find(p=>p.id===state.winner);$('#resultText').textContent=winner?`${winner.name} is the last one standing.`:players.some(p=>p.alive)?'Time is up. Survivors share a draw.':'The island claimed everyone.';$('#readyStatus').textContent=state.solo?'':`${players.filter(p=>p.ready).length}/${players.length} ready`;}
+show('#result',phase==='result');show('#controls',phase==='playing'&&players.some(p=>p.id===room.sessionId&&p.alive));if(previousPhase!==phase)$('#inviteFeedback').textContent='';$('#code').textContent=state.solo?$('#difficulty').value:state.code;$('#roomlabel').textContent=phase==='preview'?'PRIVATE ROOM':state.solo?'SOLO · 3 BOTS':'ROOM '+state.code;const local=players.find(p=>p.id===room.sessionId);
+const canStart=players.length>=2&&players.every(p=>p.connected&&(p.id===state.host||p.ready));
+if(phase==='lobby')roster(players,state.host);
+show('#roster',phase==='lobby');
+show('#ready',phase==='lobby'&&state.host!==room.sessionId);
+$('#ready').textContent=local?.ready?'CANCEL READY':'READY';
+$('#again').disabled=!!local?.ready;
+$('#again').textContent=local?.ready?'WAITING FOR FRIENDS…':'REMATCH';
+$('#waitingLabel').textContent=state.solo?'SOLO MATCH':'PRIVATE ROOM';$('#shareHint').style.display=state.solo?'none':'';$('#copyInvite').style.display=state.solo?'none':'';$('#waitingStatus').textContent=phase==='countdown'?`Starting in ${Math.max(1,Math.ceil(state.countdown))}…`:players.length<2?'Waiting for at least 2 players':state.host===room.sessionId?canStart?'Ready to start':'Waiting for players to ready up':'Waiting for host to start';$('#start').style.display=phase==='lobby'&&state.host===room.sessionId?'':'none';$('#start').disabled=!canStart;$('#survivors').textContent=players.filter(p=>p.alive).length;const left=Math.max(0,240-state.elapsed);$('#clock').textContent=`${String(Math.floor(left/60)).padStart(2,'0')}:${String(Math.floor(left%60)).padStart(2,'0')}`;$('#phase').textContent=phase==='preview'?'FIND YOUR FRIENDS':phase==='playing'?'SURVIVE THE COLLAPSE':phase.toUpperCase();ring.scale.setScalar(state.zone/11);
+if(phase==='result'){$('#resultTitle').textContent=state.winner===room.sessionId?'YOU SURVIVED':state.winner?'ELIMINATED':'DRAW';const winner=players.find(p=>p.id===state.winner);$('#resultText').textContent=winner?`${winner.name} is the last one standing.`:players.some(p=>p.alive)?'Time is up. Survivors share a draw.':'The island claimed everyone.';$('#readyStatus').textContent=state.solo?'':`${players.filter(p=>p.ready).length}/${players.length} ready`;}
 if(phase==='result'&&previousPhase!=='result')audio.play(state.winner===room.sessionId?'victory':'defeat');
 if(phase==='countdown'&&previousPhase!=='countdown'){wasGone.clear();wasWarn.clear()}previousPhase=phase;
 const ids=new Set(players.map(p=>p.id));for(const [id,g] of avatars)if(!ids.has(id)){scene.remove(g);if(g.userData.shadow)scene.remove(g.userData.shadow);
@@ -90,7 +147,7 @@ g.traverse(part=>{
 avatars.delete(id)}for(const p of players){let g=avatars.get(p.id);if(!g){g=avatar(p);avatars.set(p.id,g)}const old=g.userData.target;if(p.id===room.sessionId){for(const event of playerFeedback(old,p)){if(event==='jump')audio.play('jump');if(event==='land')audio.play('land');if(event==='eliminated'){audio.play('eliminated');shake=.5}}}g.userData.target=p;g.visible=p.alive||p.y>-8}
 for(const t of tiles){let m=tileMeshes.get(t.id);if(!m){m=new THREE.Mesh(tileGeo,[sand,sand,grass,sand,sand,sand]);m.position.set(t.x,-.6,t.z);const crack=new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-.7,.606,-.55),new THREE.Vector3(-.15,.606,-.12),new THREE.Vector3(-.15,.606,-.12),new THREE.Vector3(.05,.606,.22),new THREE.Vector3(.05,.606,.22),new THREE.Vector3(.7,.606,.6),new THREE.Vector3(.05,.606,.22),new THREE.Vector3(.5,.606,-.3)]),new THREE.LineBasicMaterial({color:'#663f2c'}));crack.visible=false;m.add(crack);m.userData.crack=crack;scene.add(m);tileMeshes.set(t.id,m)}m.visible=t.status!=='gone';m.userData.crack.visible=t.status==='warning';m.userData.warning=t.status==='warning';m.material=t.status==='warning'?tileWarn:[sand,sand,grass,sand,sand,sand];if(phase==='playing'&&t.status==='warning'&&!wasWarn.has(t.id)){wasWarn.add(t.id);audio.play('warning')}if(phase==='playing'&&t.status==='gone'&&!wasGone.has(t.id)){wasGone.add(t.id);effects.burst(t.x,t.z);audio.play('collapse');shake=.3}}
 const cue=drawHazards(state,avatars);
-if(cue) $('#phase').textContent=cue;
+if(cue) $('#phase').textContent=local && !local.alive?'OUT · WATCHING '+(players.find(p=>p.alive)?.name||'')+' · '+cue:cue;
 
 }
 const keys={};let joy={x:0,y:0},jump=false;addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.code==='Space'&&!e.repeat){e.preventDefault();jump=true}});addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);addEventListener('blur',()=>{for(const k in keys)keys[k]=false;joy={x:0,y:0}});$('#jump').addEventListener('pointerdown',e=>{e.preventDefault();jump=true});const stick=$('#stick');function moveStick(e){const r=stick.getBoundingClientRect(),x=e.clientX-r.left-r.width/2,y=e.clientY-r.top-r.height/2,m=Math.max(1,Math.hypot(x,y));joy={x:x/m*Math.min(1,m/48),y:y/m*Math.min(1,m/48)}}stick.addEventListener('pointerdown',e=>{stick.setPointerCapture(e.pointerId);moveStick(e)});stick.addEventListener('pointermove',e=>{if(stick.hasPointerCapture(e.pointerId))moveStick(e)});for(const event of ['pointerup','pointercancel','lostpointercapture'])stick.addEventListener(event,()=>joy={x:0,y:0});
@@ -102,7 +159,8 @@ const [left,right]=g.userData.feet;
 left.position.z=.08+stride;
 right.position.z=.08-stride;
 const stretch=p.grounded?bounce:Math.min(.12,Math.max(0,p.y)*.09);
-g.scale.set(1-stretch,1+stretch,1-stretch)}const me=avatars.get(room?.sessionId);if(me){camera.position.x=THREE.MathUtils.damp(camera.position.x,me.position.x,2,dt);camera.position.z=THREE.MathUtils.damp(camera.position.z,me.position.z+22,3,dt);
+g.scale.set(1-stretch,1+stretch,1-stretch)}const focus=state?.players.find(p=>p.id===room?.sessionId&&p.alive) || state?.players.find(p=>p.alive);
+const me=avatars.get(focus?.id);if(me){camera.position.x=THREE.MathUtils.damp(camera.position.x,me.position.x,2,dt);camera.position.z=THREE.MathUtils.damp(camera.position.z,me.position.z+22,3,dt);
 camera.position.y=THREE.MathUtils.damp(camera.position.y,18,3,dt);
 camera.lookAt(camera.position.x,0,camera.position.z-22)}if(shake>0){shake-=dt;camera.position.x+=(Math.random()-.5)*shake}renderer.render(scene,camera)}requestAnimationFrame(loop);
-addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+addEventListener('resize',()=>{if(!state)camera.lookAt(innerWidth>=950?-8:0,0,0);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
