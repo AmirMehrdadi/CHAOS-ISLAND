@@ -74,3 +74,38 @@ test('jump, landing and final elimination feedback are detected and mute suppres
   playTone(true, () => tones++); assert.equal(tones, 0);
   playTone(false, () => tones++); assert.equal(tones, 1);
 });
+
+
+test('sudden-death overtime awards a same-tick elimination by stable-ground time', () => {
+  const game = new Game(() => 0.5);
+  const a = game.add('a', 'A');
+  const b = game.add('b', 'B');
+  game.phase = 'playing';
+  game.elapsed = 180;
+  a.x = b.x = 100;
+  a.y = b.y = -5;
+  a.grounded = b.grounded = false;
+  a.groundedTime = 100;
+  b.groundedTime = 99;
+  game.tick();
+  assert.ok(game.zone < 2.2, 'the safe zone continues shrinking after 180 seconds');
+  assert.equal(game.phase, 'result');
+  assert.equal(game.winner, 'a');
+  assert.equal(game.resultReason, 'sudden_death_score');
+});
+
+test('genuinely tied same-tick eliminations remain a draw', () => {
+  const game = new Game(() => 0.5);
+  const a = game.add('a', 'A');
+  const b = game.add('b', 'B');
+  game.phase = 'playing';
+  game.elapsed = 180;
+  a.x = b.x = 100;
+  a.y = b.y = -5;
+  a.grounded = b.grounded = false;
+  a.groundedTime = b.groundedTime = 100;
+  game.tick();
+  assert.equal(game.phase, 'result');
+  assert.equal(game.winner, '');
+  assert.equal(game.resultReason, 'timeout_draw');
+});
