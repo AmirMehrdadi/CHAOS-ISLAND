@@ -24,7 +24,7 @@ import { createAudio } from './audio.js';
 import { createWorld, createCollapseEffects } from './world.js';
 
 const root=document.querySelector('#game');
-root.innerHTML=`<div id="count" class="hidden"></div><div class="hud"><div class="top"><div><div class="brand">CHAOS<span> ISLAND</span></div><div class="eyebrow">LAST ONE STANDING</div></div><div class="stats"><button class="pill sound" id="mute" aria-pressed="false">SOUND ON</button><div class="pill">SURVIVORS <b id="survivors">0</b></div><div class="pill">TIME <b id="clock">04:00</b></div></div></div><div class="bottom"><div><div class="status" id="phase" role="status">FIND YOUR FRIENDS</div><div class="hint">WASD / ARROWS to move · SPACE to jump<br>Jump just after an edge to recover. At 2:30, reach the center.</div></div><select aria-label="Watch survivor" id="watch" style="pointer-events:auto" class="pill hidden"></select><div class="pill" id="roomlabel">PRIVATE ROOM</div><button class="pill sound hidden" id="leave" type="button">LEAVE MATCH</button></div></div>
+root.innerHTML=`<div id="count" class="hidden"></div><div class="hud"><div class="top"><div><div class="brand">CHAOS<span> ISLAND</span></div><div class="eyebrow">LAST ONE STANDING</div></div><div class="stats"><output class="pill" hidden id="ping"></output><button class="pill sound" id="mute" aria-pressed="false">SOUND ON</button><div class="pill">SURVIVORS <b id="survivors">0</b></div><div class="pill">TIME <b id="clock">04:00</b></div></div></div><div class="bottom"><div><div class="status" id="phase" role="status">FIND YOUR FRIENDS</div><div class="hint">WASD / ARROWS to move · SPACE to jump<br>Jump just after an edge to recover. At 2:30, reach the center.</div></div><select aria-label="Watch survivor" id="watch" style="pointer-events:auto" class="pill hidden"></select><div class="pill" id="roomlabel">PRIVATE ROOM</div><button class="pill sound hidden" id="leave" type="button">LEAVE MATCH</button></div></div>
 <div class="panel" id="lobby">
 <div class="eyebrow">LAST ONE STANDING</div><h1>CHAOS<br><em>ISLAND</em></h1>
 <p>Stay inside the ring. Jump the red bar and leave cracked tiles before they sink.</p>
@@ -127,6 +127,7 @@ let connectionState='idle',connectionAttempt=0,leaving=false;
 function setConnectionState(next,message=''){
   connectionState=next;
   const busy=next==='connecting';
+  $('#ping').hidden=next!=='connected';
   $('#host').disabled=busy;$('#join').disabled=busy;
   if(message)$('#error').textContent=message;
   let notice=document.querySelector('#connectionNotice');
@@ -187,7 +188,12 @@ function bindRoom(){
   const boundRoom=room;
   clockSync=new ArenaClock();
   boundRoom.onMessage('clock',({sent,server})=>{
-    if(room===boundRoom)clockSync.sample(sent,performance.now(),server);
+    if(room!==boundRoom)return;
+    const now=performance.now();
+    clockSync.sample(sent,now,server);
+    const ping=$('#ping');
+    ping.hidden=false;
+    ping.textContent=Math.round(now-sent)+' ms'+(now-sent>250?' · UNSTABLE':'');
   });
   const sync=()=>{if(room===boundRoom)boundRoom.send('clock',performance.now())};
   sync();

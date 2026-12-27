@@ -68,6 +68,92 @@ const load=async p=>{
 const click=(p,id)=>p.locator('#'+id).click();
 const phase=(p,name)=>p.waitForFunction(name=>qa().state?.phase===name,name);
 const all=(pages,f)=>Promise.all(pages.map(f));
+async function outages(){
+  const a=await page();
+  await load(a);await click(a,'friends');
+  await a.route('**/matchmake/create/**',async route=>{await wait(800);await route.continue()});
+  await a.evaluate(()=>{const host=document.querySelector('#host');host.click();host.click()});
+  assert.equal(await a.isDisabled('#host'),true);
+  await phase(a,'lobby');
+  assert.equal(logs.split('room_created').length-1,1);
+  for(const seconds of [5,20,30]){
+    const b=await page();await load(b);await click(b,'friends');
+    await b.fill('#roomcode',await a.textContent('#code'));await click(b,'join');
+    await phase(b,'lobby');
+    const id=await a.evaluate(()=>qa().room.sessionId);
+    await a.context().setOffline(true);
+    await a.evaluate(()=>qa().room.connection.close(4001));
+    await a.waitForSelector('#connectionNotice');
+    await wait(seconds*1000);
+    await a.context().setOffline(false);
+    if(seconds===5){
+      await a.waitForFunction(()=>qa().connectionState==='connected');
+      assert.equal(await a.evaluate(()=>qa().room.sessionId),id);
+      await click(b,'leave');
+      await a.waitForFunction(()=>qa().state.players.length===1);
+    }else{
+      await a.waitForSelector('#friends');
+      await b.waitForFunction(()=>qa().state.players.length===1&&qa().state.host===qa().room.sessionId);
+      assert.equal(await a.evaluate(()=>qa().room),null);
+      await click(b,'leave');
+      if(seconds===20){await click(a,'friends');await click(a,'host');await phase(a,'lobby')}
+    }
+    await b.close();console.log(seconds,'seconds passed');
+  }
+  await a.close();
+}
+
+async function linkMatrix(){
+  const pages=await createGroup(2);
+  const [a,b]=pages;
+  await click(b,'ready');await click(a,'start');await phase(a,'playing');
+  for(const rtt of [30,150,250])for(const loss of [1,3]){
+    await a.evaluate(({rtt,loss})=>{
+      const room=qa().room;
+      window.rawSend??=room.send.bind(room);
+      const m=window.link={sent:0,received:0,up:0,down:0};
+      function transmit(i,dir,send){
+        if([21,54,93].slice(0,loss).includes(i)){m[dir]++;return}
+        setTimeout(send,rtt/2+(i%3-1)*8);
+      }
+      room.send=(type,input)=>{
+        if(type!=='input')return rawSend(type,input);
+        transmit(++m.sent,'up',()=>rawSend(type,input));
+      };
+      window.delaySnapshot=(s,deliver)=>transmit(++m.received,'down',()=>deliver(s));
+      addEventListener('keydown',()=>{
+        const t=performance.now(),id=room.sessionId;
+        const start=qa().avatars.get(id).position.x;
+        function measure(){
+          const p=qa().state.players.find(p=>p.id===id);
+          const avatar=qa().avatars.get(id);
+          if(!m.motion&&Math.abs(avatar.position.x-start)>.01)m.motion=performance.now()-t;
+          if(!m.jump&&avatar.position.y>.01)m.jump=performance.now()-t;
+          if(!m.authority&&p.jumpSeq>window.previousJump)m.authority=performance.now()-t;
+          if(!m.authority||!m.motion||!m.jump)requestAnimationFrame(measure);
+        }
+        requestAnimationFrame(measure);
+      },{once:true});
+      window.previousJump=qa().state.players[0].jumpSeq;
+    },{rtt,loss});
+    const key=loss===1?'a':'d';await a.keyboard.down('Space');await a.keyboard.down(key);await wait(150);
+    await a.keyboard.up('Space');await a.keyboard.up(key);
+    await a.waitForFunction(()=>link.received>=100&&link.sent>=100&&link.authority&&link.motion&&link.jump);
+    const metrics=await a.evaluate(()=>window.link);
+    console.log(rtt,loss,metrics);
+    assert.equal(metrics.up,loss);assert.equal(metrics.down,loss);
+    assert.ok(await a.isVisible('#ping'));
+    assert.ok(metrics.motion<100&&metrics.jump<100);
+    assert.equal(await a.evaluate(()=>qa().state.players[0].jumpSeq),await b.evaluate(()=>qa().state.players[0].jumpSeq));
+  }
+  await b.keyboard.down('s');await all(pages,p=>phase(p,'result'));
+  for(const p of pages){
+    assert.equal(await p.evaluate(()=>qa().state.players[1].alive),false);
+    assert.equal(await p.evaluate(()=>qa().state.winner),await a.evaluate(()=>qa().room.sessionId));
+  }
+  await all(pages,p=>click(p,'leave'));await all(pages,p=>p.close());
+}
+
 async function graphics(){
   const blocked=await page();
   await blocked.addInitScript(()=>{
@@ -478,6 +564,8 @@ try{
   assert.ok(logs.includes('listening'));
   browser=process.env.QA_ONLY==='background'?await launchBackground():
     await chromium.launch({channel:'chrome',headless:true,args:['--enable-unsafe-swiftshader','--disable-background-timer-throttling']});
+  if(process.env.QA_ONLY==='outages')await outages();
+  if(process.env.QA_ONLY==='linkMatrix')await linkMatrix();
   if(!process.env.QA_ONLY)await graphics();
   if(process.env.QA_ONLY==='network')await reconnect();
   if(process.env.QA_ONLY==='matches')for(const size of [2,3,4,5,6])await match(size);
