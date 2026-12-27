@@ -9,6 +9,7 @@ function receive(snapshot){
   if(snapshot.phase==='playing'&&state?.phase==='playing'&&snapshot.elapsed<state.elapsed)return;
   if(snapshot.phase==='playing'&&state?.phase!=='playing'){renderTime=0;clockSync.reset()}
   if(snapshot.phase!=='result'||state?.phase!=='result')snapshotAt=performance.now();
+  if(state?.phase!==snapshot.phase)resetInput();
   state=snapshot;
   motion.receive(snapshot,room.sessionId,snapshotAt);
   renderState();
@@ -32,7 +33,12 @@ root.innerHTML=`<div id="count" class="hidden"></div><div class="hud"><div class
 <input class="field" id="name" maxlength="16" placeholder="YOUR NAME" aria-label="Player name">
 <div id="modes" class="actions"><button class="btn" id="chooseSolo">PLAY SOLO</button><button class="btn secondary" id="friends">PLAY WITH FRIENDS</button></div>
 <div class="actions hidden" id="soloMenu">
-<label for="difficulty" class="eyebrow">Three bots · Choose difficulty</label>
+<section id="tips" aria-label="How to play">
+<p id="lesson" aria-live="polite"></p>
+<button type="button" class="btn secondary" id="nextTip">NEXT</button>
+<button type="button" class="btn secondary" id="skipTips">SKIP</button>
+</section>
+<label for="difficulty"  class="eyebrow">Three bots · Choose difficulty</label>
 <select class="field" id="difficulty"><option>Easy</option><option selected>Normal</option><option>Hard</option><option>INSANE</option></select>
 <div id="description"></div><button class="btn" id="solo">START SOLO</button></div>
 <div class="actions hidden" id="online">
@@ -271,7 +277,28 @@ $('#difficulty').onchange=()=>{
   $('#description').textContent=description;
 };
 $('#difficulty').onchange();
-$('#chooseSolo').onclick=()=>menu('soloMenu');
+const lessons=[
+  '1 / 3 · Solo pits you against three bots. Move with WASD, arrows or the touch stick.',
+  '2 / 3 · Press Space or tap Jump to clear the red bar. You can jump just after leaving an edge.',
+  '3 / 3 · Leave cracked tiles before they sink. Stay inside the ring and be the last survivor.'
+];
+let tip=0;
+function displayTip(){
+  $('#lesson').textContent=lessons[tip];
+  $('#nextTip').textContent=tip===2?'DONE':'NEXT';
+}
+function dismissTips(){
+  show('#tips',false);
+  $('#difficulty').focus();
+  try{localStorage.setItem('chaosTips','seen')}catch{}
+}
+$('#nextTip').onclick=()=>{if(tip===2)dismissTips();else{tip++;displayTip()}};
+$('#skipTips').onclick=dismissTips;
+$('#chooseSolo').onclick=()=>{
+  menu('soloMenu');
+  tip=0;displayTip();
+  try{show('#tips',!localStorage.getItem('chaosTips'))}catch{show('#tips',true)}
+};
 $('#friends').onclick=()=>menu('online');
 $('#back').onclick=()=>{if(connectionState==='connecting'){connectionAttempt++;setConnectionState('idle','Connection cancelled.')}menu('modes')};
 if($('#roomcode').value)menu('online');
@@ -289,7 +316,7 @@ function roster(players,host){
     return row;
   }));
 }
-$('#solo').onclick=()=>{if(!renderer){$('#error').textContent='3D graphics are unavailable. Enable WebGL/WebGL2 and reload.';return}camera.lookAt(0,0,0);audio.unlock();show('#lobby',false);rememberMatch();motion=new Motion();room=createSolo($('#name').value.trim().slice(0,16), snapshot=>{receive(snapshot)},$('#difficulty').value);};
+$('#solo').onclick=()=>{if(!renderer){$('#error').textContent='3D graphics are unavailable. Enable WebGL/WebGL2 and reload.';return}dismissTips();camera.lookAt(0,0,0);audio.unlock();show('#lobby',false);rememberMatch();motion=new Motion();room=createSolo($('#name').value.trim().slice(0,16), snapshot=>{receive(snapshot)},$('#difficulty').value);};
 $('#host').onclick=()=>connect(true);$('#join').onclick=()=>connect(false);$('#copyInvite').onclick=async()=>{const url=new URL(location.href);url.searchParams.set('room',state.code);try{await navigator.clipboard.writeText(url.href);$('#inviteFeedback').textContent='Invite link copied';}catch{$('#inviteFeedback').textContent=url.href}};$('#start').onclick=()=>room?.send('start');$('#again').onclick=()=>room?.send('rematch');
 $('#watch').onchange=e=>{watching=e.target.value};
 function renderState(){if(!state)return;const {players,tiles,phase}=state;show('#waiting',phase==='lobby'||(phase==='countdown'&&(state.countdown>3||players.some(p=>!p.connected))));
@@ -350,7 +377,71 @@ if(cue) $('#phase').textContent=local && !local.alive?'OUT · WATCHING '+(player
 
 }
 const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
-const keys={};let joy={x:0,y:0},jump=false;addEventListener('keydown',e=>{if(e.target.matches?.('input,select')||state?.phase!=='playing')return;if(e.code==='Space'){e.preventDefault();if(!e.repeat)jump=true}keys[e.key.toLowerCase()]=true});addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);addEventListener('blur',()=>{jump=false;for(const k in keys)keys[k]=false;joy={x:0,y:0}});$('#jump').addEventListener('pointerdown',e=>{e.preventDefault();jump=true});const stick=$('#stick');function moveStick(e){const r=stick.getBoundingClientRect(),x=e.clientX-r.left-r.width/2,y=e.clientY-r.top-r.height/2,m=Math.max(1,Math.hypot(x,y));joy={x:x/m*Math.min(1,m/48),y:y/m*Math.min(1,m/48)}}stick.addEventListener('pointerdown',e=>{stick.setPointerCapture(e.pointerId);moveStick(e)});stick.addEventListener('pointermove',e=>{if(stick.hasPointerCapture(e.pointerId))moveStick(e)});for(const event of ['pointerup','pointercancel','lostpointercapture'])stick.addEventListener(event,()=>joy={x:0,y:0});
+const keys={};let joy={x:0,y:0},jump=false;
+const stick=$('#stick');
+let pointer=null;
+function resetStick(){
+  joy={x:0,y:0};
+  pointer=null;
+  stick.style.removeProperty('--dx');
+  stick.style.removeProperty('--dy');
+}
+function resetInput(){
+  jump=false;
+  for(const k in keys)keys[k]=false;
+  resetStick();
+  $('#jump').classList.remove('pressed');
+}
+function activePlayer(){
+  return state?.phase==='playing'&&motion.local&&room&&!leaving&&connectionState!=='reconnecting';
+}
+addEventListener('keydown',e=>{
+  if(!activePlayer()||e.target.isContentEditable||
+     e.target.closest?.('input,textarea,select,button,a,[role=button]')||
+     e.altKey||e.ctrlKey||e.metaKey)return;
+  if(e.code==='Space'){
+    e.preventDefault();
+    if(!e.repeat)jump=true;
+  }else if(/^(w|a|s|d|arrowup|arrowdown|arrowleft|arrowright)$/i.test(e.key)){
+    e.preventDefault();
+    keys[e.key.toLowerCase()]=true;
+  }
+});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+addEventListener('blur',resetInput);
+addEventListener('resize',resetInput);
+addEventListener('focusin',e=>{if(e.target.matches('button,input,textarea,select'))resetInput()});
+$('#jump').addEventListener('pointerdown',e=>{
+  if(!activePlayer())return;
+  e.preventDefault();
+  e.currentTarget.setPointerCapture(e.pointerId);
+  e.currentTarget.classList.add('pressed');
+  jump=true;
+});
+function moveStick(e){
+  const r=stick.getBoundingClientRect();
+  const x=e.clientX-r.left-r.width/2,y=e.clientY-r.top-r.height/2;
+  const radius=r.width*.31;
+  const scale=Math.max(radius,Math.hypot(x,y));
+  joy={x:x/scale,y:y/scale};
+  stick.style.setProperty('--dx',joy.x*radius+'px');
+  stick.style.setProperty('--dy',joy.y*radius+'px');
+}
+stick.addEventListener('pointerdown',e=>{
+  if(!activePlayer()||pointer!==null)return;
+  e.preventDefault();
+  pointer=e.pointerId;
+  stick.setPointerCapture(pointer);
+  moveStick(e);
+});
+stick.addEventListener('pointermove',e=>{if(pointer===e.pointerId)moveStick(e)});
+for(const event of ['pointerup','pointercancel','lostpointercapture']){
+  stick.addEventListener(event,e=>{if(pointer===e.pointerId)resetStick()});
+  $('#jump').addEventListener(event,e=>{
+    e.currentTarget.classList.remove('pressed');
+    if(event==='pointercancel')jump=false;
+  });
+}
 function controls(){
   return ({x:(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+joy.x,z:(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0)+joy.y,jump});
 }
@@ -363,9 +454,7 @@ setInterval(()=>{
   }
 },50);
 function pauseControls(){
-  jump=false;
-  for(const key in keys)keys[key]=false;
-  joy={x:0,y:0};
+  resetInput();
   if(room&&motion.local&&state?.phase==='playing'&&connectionState!=='reconnecting'&&!leaving){
     room.send('input',motion.submit({x:0,z:0,jump:false}));
   }

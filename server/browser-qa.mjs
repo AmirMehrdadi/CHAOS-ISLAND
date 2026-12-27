@@ -154,6 +154,29 @@ async function linkMatrix(){
   await all(pages,p=>click(p,'leave'));await all(pages,p=>p.close());
 }
 
+async function onboarding(){
+  const p=await page({reducedMotion:'reduce'});
+  await load(p);
+  await p.fill('#name','Amir');await p.keyboard.press('Space');await p.keyboard.type('QA');
+  assert.equal(await p.inputValue('#name'),'Amir QA');
+  await p.keyboard.press('Tab');await p.keyboard.press('Space');
+  await p.waitForSelector('#soloMenu');
+  await p.waitForSelector('#tips');
+  await click(p,'nextTip');await click(p,'skipTips');
+  await click(p,'back');await click(p,'chooseSolo');await click(p,'solo');
+  await phase(p,'countdown');await p.keyboard.press('Space');
+  await phase(p,'playing');
+  assert.equal(await p.evaluate(()=>qa().state.players[0].jumpSeq),0);
+  await p.focus('#mute');await p.keyboard.press('Space');await wait(150);
+  assert.equal(await p.getAttribute('#mute','aria-pressed'),'true');
+  assert.equal(await p.evaluate(()=>qa().state.players[0].jumpSeq),0);
+  await p.evaluate(()=>document.activeElement.blur());
+  await p.keyboard.press('Space');await p.waitForFunction(()=>qa().state.players[0].jumpSeq===1);
+  assert.ok(await p.evaluate(()=>matchMedia('(prefers-reduced-motion: reduce)').matches));
+  await click(p,'leave');await p.waitForSelector('#friends');
+  await p.close();console.log('onboarding, keyboard and reduced motion passed');
+}
+
 async function graphics(){
   const blocked=await page();
   await blocked.addInitScript(()=>{
@@ -272,6 +295,18 @@ async function mobile(){
   const p=await page({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
   await load(p);
   await p.tap('#chooseSolo');await p.tap('#solo');await phase(p,'playing');
+  const cdp=await p.context().newCDPSession(p);
+  const stick=await p.locator('#stick').boundingBox();
+  const jump=await p.locator('#jump').boundingBox();
+  const drag={id:1,x:stick.x+stick.width*.8,y:stick.y+stick.height*.5};
+  const tap={id:2,x:jump.x+20,y:jump.y+20};
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[drag]});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[drag,tap]});
+  assert.equal(await p.evaluate(()=>document.querySelector('#jump').classList.contains('pressed')),true);
+  await p.waitForFunction(()=>qa().state.players[0].input.x>.5&&qa().state.players[0].jumpSeq>0);
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});
+  await p.waitForFunction(()=>qa().state.players[0].input.x===0);
+  assert.equal(await p.evaluate(()=>document.querySelector('#stick').style.getPropertyValue('--dx')),'');
   await p.tap('#jump');
   await p.waitForFunction(()=>qa().state.players[0].jumpSeq>0);
   for(const [width,height] of [[390,844],[844,390]]){
@@ -283,6 +318,8 @@ async function mobile(){
       return [id,r.left,r.top,r.right,r.bottom];
     }));
     console.log(boxes);
+    for(const [,x,y,right,bottom] of boxes.slice(0,3))assert.ok(right-x>=44&&bottom-y>=44);
+    assert.ok(boxes[0][4]<=boxes[1][2]||boxes[0][3]<=boxes[1][1]);
     for(const [,x,y,right,bottom] of boxes)assert.ok(x>=0&&y>=0&&right<=width&&bottom<=height);
     assert.equal(await p.getAttribute('#jump','aria-label'),'Jump');
   }
@@ -566,6 +603,7 @@ try{
     await chromium.launch({channel:'chrome',headless:true,args:['--enable-unsafe-swiftshader','--disable-background-timer-throttling']});
   if(process.env.QA_ONLY==='outages')await outages();
   if(process.env.QA_ONLY==='linkMatrix')await linkMatrix();
+  if(process.env.QA_ONLY==='onboarding')await onboarding();
   if(!process.env.QA_ONLY)await graphics();
   if(process.env.QA_ONLY==='network')await reconnect();
   if(process.env.QA_ONLY==='matches')for(const size of [2,3,4,5,6])await match(size);
