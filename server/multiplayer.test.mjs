@@ -105,8 +105,10 @@ test('real clients: capacity, start, reconnection, elimination and rematch', { t
   const expiryHostState = watch(expiryHost);
   await waitFor(() => expiryHostState.current, 'expiry room snapshot');
   const expiryGuest = await client.joinById(expiryHost.roomId, { name: 'Expiry Guest' }); rooms.push(expiryGuest);
+  await waitFor(() => expiryHostState.current?.players.some(p => p.id === expiryGuest.sessionId && p.connected), 'expiry guest joined');
   const expiredToken = expiryGuest.reconnectionToken;
   expiryGuest.connection.close(4002);
+  await waitFor(() => expiryHostState.current?.players.some(p => p.id === expiryGuest.sessionId && !p.connected), 'expiry guest disconnected');
   await waitFor(() => expiryHostState.current?.players.length === 1, 'expired reconnect removed from room', 26000);
   await assert.rejects(client.reconnect(expiredToken), 'expired reconnection token must not restore a stale session');
 });

@@ -422,7 +422,8 @@ if(phase==='playing'&&local?.alive){
 }else if($('#danger').textContent)$('#danger').textContent='';
 const alert=$('#phase');
 alert.classList.toggle('urgent',phase==='playing'&&!!state.hazard);
-if(cue) $('#phase').textContent=local && !local.alive?'OUT · WATCHING '+(players.find(p=>p.id===watching)?.name||'')+' · '+cue:cue;
+if(cue) $('#phase').textContent=local && !local.alive?
+  (local.reason||'Eliminated')+' · WATCHING '+(players.find(p=>p.id===watching)?.name||'')+' · '+cue:cue;
 
 }
 const systemMotion=matchMedia('(prefers-reduced-motion: reduce)');
