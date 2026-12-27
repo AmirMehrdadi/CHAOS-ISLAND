@@ -257,7 +257,8 @@ for(let n=2;n<=6;n++)test(`QA-08 all ${n} grounded players in persistent contact
 test('QA-11 execute planned jump against authoritative wind over a gap',()=>{
   const game=setup(), p=game.players.get('0');
   game.elapsed=60;game.nextEvent=80;
-  game.players.get("1").x=-6;
+  const other=game.players.get('1');
+  other.x=-2;
   game.hazard={kind:'wind',direction:1,start:60,targets:[]};
   const center=game.tiles.find(tile=>tile.id==='0,0');
   for(const tile of game.tiles)if(tile.id!=='0,0'&&tile.x>0)tile.status='gone';
@@ -266,6 +267,8 @@ test('QA-11 execute planned jump against authoritative wind over a gap',()=>{
     assert.ok(plan);
     game.input('0',plan.input);
     game.tick();
+    assert.ok(other.alive);
+    assert.equal(game.phase,'playing');
   }
   assert.ok(p.grounded&&p.alive&&Math.hypot(p.x,p.z)<.32);
 });
