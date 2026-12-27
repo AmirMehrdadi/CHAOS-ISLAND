@@ -46,7 +46,9 @@ class IslandRoom extends Room {
           player.input.x=player.input.z=0;
         }
       }
-      this.game.tick();
+      const paused=this.game.phase==='countdown' &&
+        [...this.game.players.values()].some(player=>!player.connected);
+      if(!paused)this.game.tick();
       const host=this.clients[0]?.sessionId;
       const now=Date.now();
       if(this.game.phase==='lobby'||this.game.phase==='result'){
@@ -60,13 +62,20 @@ class IslandRoom extends Room {
     log('room_created',{roomId:this.roomId,code:this.code});
   }
   evaluateRematch() {
+    if(this.game.phase!=='result'&&this.game.phase!=='countdown')return;
+    if(this.game.players.size<2){
+      this.game.phase='lobby';
+      this.game.countdown=0;
+      for(const player of this.game.players.values())player.ready=false;
+      return;
+    }
     if(this.game.phase!=='result')return;
     const players=[...this.game.players.values()];
     if(players.length>=2&&players.every(p=>p.connected&&p.ready))this.game.begin();
   }
   onJoin(client:Client,options:{name?:unknown}) {if(this.game.phase!=='lobby')throw new Error('Round already started');const name=typeof options.name==='string'?options.name.trim().slice(0,16):'';this.game.add(client.sessionId,name||'PLAYER');log('player_joined',{roomId:this.roomId,sessionId:client.sessionId});}
-  async onLeave(client:Client,consented:boolean) {const p=this.game.players.get(client.sessionId);if(!p)return;p.connected=false;p.ready=false;p.input={x:0,z:0,jump:false};if(!consented){try{await this.allowReconnection(client,20);p.connected=true;return}catch{}}
-    this.game.leave(client.sessionId);this.rates.delete(client.sessionId);if(this.game.phase==='countdown'&&this.game.players.size<2){this.game.phase='lobby';for(const player of this.game.players.values())player.ready=false;}this.evaluateRematch();log('player_left',{roomId:this.roomId,sessionId:client.sessionId}); }
+  async onLeave(client:Client,consented:boolean) {const p=this.game.players.get(client.sessionId);if(!p)return;p.connected=false;p.ready=false;p.input={x:0,z:0,jump:false};if(!consented){try{await this.allowReconnection(client,20);p.connected=true;this.evaluateRematch();return}catch{}}
+    this.game.leave(client.sessionId);this.rates.delete(client.sessionId);this.evaluateRematch();log('player_left',{roomId:this.roomId,sessionId:client.sessionId}); }
   onDispose(){log('room_disposed',{roomId:this.roomId})}
 }
 const port=Number(process.env.PORT||2567);const http=createServer(async(req,res)=>{if(req.url?.startsWith('/room/')){const code=req.url.slice(6).toUpperCase();res.setHeader('Access-Control-Allow-Origin','*');res.setHeader('Content-Type','application/json');if(!/^[A-Z2-9]{6}$/.test(code)){res.writeHead(400);res.end('{}');return}const rooms=await matchMaker.query({name:'island'});res.end(JSON.stringify({roomId:rooms.find(r=>r.metadata?.code===code&&!r.locked)?.roomId||null}));return}res.writeHead(200,{'Content-Type':'text/plain'});res.end('CHAOS ISLAND server');});
