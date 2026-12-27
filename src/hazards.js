@@ -72,7 +72,7 @@ export function hazardView(scene) {
       shadow.scale.setScalar(1/(1+Math.max(0,p.y)*.4));
     }
     if(!playing) return '';
-    if(elapsed<12) return 'MOVE · FIRST HAZARD IN '+Math.ceil(12-elapsed);
+    if(elapsed<12&&!hazard) return 'MOVE · FIRST HAZARD IN '+Math.ceil(12-elapsed);
     if(rotor.visible && !state.rotating) return 'BAR STARTS IN '+Math.max(1,Math.ceil(24-elapsed));
     if(state.finalIslandCollapseStarted){
       if(elapsed>=196.5)return 'POWER BAR · JUMP OR DODGE';
