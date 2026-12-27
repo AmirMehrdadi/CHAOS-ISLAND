@@ -1,3 +1,4 @@
+import { ROUND, sweepOffset } from './round.js';
 import { clipGround } from './presentation.js';
 import * as THREE from 'three';
 
@@ -30,9 +31,10 @@ export function hazardView(scene) {
   return function draw(state,avatars) {
     const {elapsed,zone,hazard,tiles,phase}=state;
     const playing=phase==='playing';
-    rotor.visible=playing && (state.rotating || (elapsed>20 && elapsed<=24));
+    rotor.visible=playing && (state.rotating || (elapsed>ROUND.pressure-ROUND.warning && elapsed<=ROUND.pressure));
     rotor.material.color.set(state.rotating ? '#ea5038' : '#ffcc66');
-    rotor.position.y=.17;
+    const offset=sweepOffset(elapsed);
+    rotor.position.set(-Math.sin(state.sweep)*offset,.17,Math.cos(state.sweep)*offset);
     rotor.rotation.y=-state.sweep;
     rotor.scale.x=Math.min(5,zone)/5;
     radius.value=zone;raft.visible=playing&&!state.finalIslandCollapseStarted;
@@ -52,7 +54,7 @@ export function hazardView(scene) {
     const quakeCenter=quakeTiles.length?quakeTiles.reduce((point,tile)=>({x:point.x+tile.x/quakeTiles.length,z:point.z+tile.z/quakeTiles.length}),{x:0,z:0}):{x:0,z:0};
     quakeRings.forEach((ring,i)=>{
       ring.visible=hazard?.kind==='quake'&&remaining>-.3;
-      if(ring.visible){ring.position.set(quakeCenter.x,-.42+i*.015,quakeCenter.z);const pulse=1+Math.max(0,4-remaining)*.18+i*.5;ring.scale.setScalar(pulse);}
+      if(ring.visible){ring.position.set(quakeCenter.x,-.42+i*.015,quakeCenter.z);const pulse=1+Math.max(0,ROUND.warning-remaining)*.18+i*.5;ring.scale.setScalar(pulse);}
     });
     gusts.forEach((line,i)=>{
       line.visible=hazard?.kind==='wind';
@@ -72,19 +74,21 @@ export function hazardView(scene) {
       shadow.scale.setScalar(1/(1+Math.max(0,p.y)*.4));
     }
     if(!playing) return '';
-    if(!hazard&&elapsed<1)return 'MOVE · FIRST CRACKS IN '+Math.ceil(1-elapsed);
-    if(!hazard&&elapsed<5&&state.tiles.some(t=>t.status==='warning'))
-      return 'LEAVE CRACKS · SINKING IN '+Math.ceil(5-elapsed);
-    if(!hazard&&elapsed<12)return 'GET CLEAR · NEXT HAZARD IN '+Math.ceil(12-elapsed);
-    if(rotor.visible && !state.rotating) return 'BAR STARTS IN '+Math.max(1,Math.ceil(24-elapsed));
+    if(!hazard&&elapsed<ROUND.firstCrack)return 'MOVE · FIRST CRACKS IN '+Math.ceil(ROUND.firstCrack-elapsed);
+    if(!hazard&&elapsed<ROUND.firstCrack+ROUND.warning&&state.tiles.some(t=>t.status==='warning'))
+      return 'LEAVE CRACKS · SINKING IN '+Math.ceil(ROUND.firstCrack+ROUND.warning-elapsed);
+    if(!hazard&&elapsed>=ROUND.cape&&elapsed<ROUND.cape+ROUND.warning&&tiles.some(t=>t.status==='warning'))
+      return 'CAPE BREAKING · GET INLAND IN '+Math.ceil(ROUND.cape+ROUND.warning-elapsed);
+    if(!hazard&&elapsed<ROUND.opening)return 'GET CLEAR · NEXT HAZARD IN '+Math.ceil(ROUND.opening-elapsed);
+    if(rotor.visible && !state.rotating) return 'BAR STARTS IN '+Math.max(1,Math.ceil(ROUND.pressure-elapsed));
     if(state.finalIslandCollapseStarted){
-      if(elapsed>=136.5)return 'POWER BAR · JUMP OR DODGE';
-      if(elapsed>=135)return 'POWER BAR IN '+Math.ceil(136.5-elapsed);
-      const cycle=(elapsed-120)%5;
+      if(elapsed>=ROUND.continuous)return 'POWER BAR · JUMP OR DODGE';
+      if(elapsed>=ROUND.power)return 'POWER BAR IN '+Math.ceil(ROUND.continuous-elapsed);
+      const cycle=(elapsed-ROUND.island)%ROUND.interval;
       if(cycle<1.5)return 'LEAVE CRACKS · BAR IN '+Math.ceil(1.5-cycle);
       return state.rotating?'JUMP THE RED BAR':'CRACKS SINK · MOVE TO GREEN';
     }
-    if(!hazard&&elapsed>=95)return 'SUDDEN DEATH · REACH THE CENTER';
+    if(!hazard&&elapsed>=ROUND.sudden)return 'SUDDEN DEATH · REACH THE CENTER';
     if(!hazard) return rotor.visible?'JUMP THE RED BAR':'SURVIVE THE COLLAPSE';
     const cue=hazard.kind==='wind' ? (hazard.direction>0?'WIND →':'← WIND') :
       hazard.kind==='wave'?'TIDAL WAVE · LEAVE ORANGE TILES':

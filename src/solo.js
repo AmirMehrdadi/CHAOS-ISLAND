@@ -1,3 +1,4 @@
+import { ROUND, sweepOffset, sweepAngle } from './round.js';
 import { escapePlan, leg, sweepActive } from '../server/game.ts';
 import { Game, STEP } from '../server/game.ts';
 
@@ -38,13 +39,13 @@ export function updateBots(game, bots, difficulty = 'Normal') {
     if (!bot?.alive) return;
     // On the last square, approach separate corners and jump before contact.
     // Use ordinary input and the public sweep schedule for every difficulty.
-    if(game.elapsed>=135 && bot.grounded){
+    if((game.elapsed>=ROUND.power||(!easy&&game.rotating)) && bot.grounded){
       const center=game.tiles.find(tile=>tile.id==='0,0');
       const lead=expert?2:skilled?3:easy?6:4;
       const impact=game.elapsed+lead*STEP;
-      const angle=impact*(.65+impact/450);
-      const distance=Math.abs(bot.z*Math.cos(angle)-bot.x*Math.sin(angle));
-      if(center?.status==='solid'&&sweepActive(impact,game.hazard,game.nextEvent)&&distance<.28){
+      const angle=sweepAngle(impact);
+      const distance=Math.abs(bot.z*Math.cos(angle)-bot.x*Math.sin(angle)-sweepOffset(impact));
+      if(center?.status==='solid'&&Math.hypot(bot.x,bot.z)<3&&sweepActive(impact,game.hazard,game.nextEvent)&&distance<.28){
         const heading=index*2*Math.PI/3+Math.floor(game.elapsed)*.35;
         const refuge={...center,x:.58*Math.cos(heading),z:.58*Math.sin(heading)};
         const dodge=leg(game,bot,refuge,true);
@@ -56,7 +57,7 @@ export function updateBots(game, bots, difficulty = 'Normal') {
         }
       }
     }
-    // Commit only when already facing a nearby rival. Jump to evade a visible tell.
+    // Commit only when facing a rival. A jump counter needs a simulated landing.
     if(bot.grounded&&game.elapsed>2){
       const tickNow=Math.round(game.elapsed/STEP);
       for(const rival of game.players.values()){
@@ -64,10 +65,13 @@ export function updateBots(game, bots, difficulty = 'Normal') {
         const dx=rival.x-bot.x,dz=rival.z-bot.z;
         const distance=Math.hypot(dx,dz);
         if(distance>2.1)continue;
-        if(rival.shove.windup===(expert?3:skilled?4:5)&&!easy&&
+        if(rival.shove.windup===(expert?5:skilled?4:2)&&!easy&&
            dx*Math.sin(rival.shove.facing)+dz*Math.cos(rival.shove.facing)<-.68*distance){
           plans.delete(bot);
-          game.input(id,{...bot.input,jump:true});
+          const refuge=game.tiles.find(tile=>tile.status==='solid'&&Math.abs(tile.x-bot.x)<=1&&Math.abs(tile.z-bot.z)<=1);
+          const dodge=refuge&&leg(game,bot,refuge,true);
+          if(!dodge)continue;
+          game.input(id,dodge.input);
           return;
         }
         if(!bot.shove.cooldown&&(tickNow+index*3)%(easy?24:skilled?8:14)===0&&
@@ -92,15 +96,29 @@ export function updateBots(game, bots, difficulty = 'Normal') {
     if(easy && (tick+index)%6!==0 && !bot.input.x && !bot.input.z)return;
     const under = game.tiles.find(t=>t.status!=='gone'&&Math.abs(t.x-bot.x)<=1&&Math.abs(t.z-bot.z)<=1);
     const danger=!under||under.status==='warning'||Math.hypot(bot.x,bot.z)>game.zone-1;
-    const patrol=Math.floor(game.elapsed/4)+index*2;
+    // Stagger decisions, then aim beside a rival in alternating approach windows.
+    // The target is only a preference. The escape planner still validates each leg.
+    const patrol=Math.floor((game.elapsed+index*.8)/(easy?5:expert?2.8:3.6))+index*2;
     const radius=danger?0:expert?1.6:skilled?2:easy?4:3;
-    const x=radius*Math.cos(patrol),z=radius*Math.sin(patrol);
+    let x=radius*Math.cos(patrol),z=radius*Math.sin(patrol);
+    if(!danger&&game.elapsed>ROUND.opening&&game.elapsed<ROUND.island&&!easy&&
+       (patrol+index)%(expert?2:skilled?3:4)===0){
+      let nearest=5;
+      for(const rival of game.players.values()){
+        if(!rival.alive||rival===bot)continue;
+        const distance=Math.hypot(rival.x-bot.x,rival.z-bot.z);
+        if(distance>=nearest)continue;
+        nearest=distance;
+        x=rival.x+.75*Math.sin(index*2);
+        z=rival.z+.75*Math.cos(index*2);
+      }
+    }
     const targets=game.tiles.filter(t=>t.status==='solid'&&Math.hypot(t.x-bot.x,t.z-bot.z)<=4.8);
     targets.sort((a,b)=>Math.hypot(a.x-x,a.z-z)-Math.hypot(b.x-x,b.z-z));
     // Distinct approach points on the center tile reduce synchronized camping.
     // Retain the original tile reference for warning invalidation.
     const center=targets.find(t=>t.id==='0,0');
-    if(center&&game.elapsed>=120){
+    if(center&&game.elapsed>=ROUND.island){
       const angle=index*2*Math.PI/3+patrol*.25;
       targets[targets.indexOf(center)]={...center,x:.56*Math.cos(angle),z:.56*Math.sin(angle)};
     }

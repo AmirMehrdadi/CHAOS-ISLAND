@@ -1,3 +1,4 @@
+import { ROUND, sweepOffset } from '../src/round.js';
 import { Game, STEP } from './game.ts';
 import { updateBots } from '../src/solo.js';
 
@@ -58,7 +59,7 @@ function makeHumanLikeController(seed, style) {
 
       const under = tileUnder(player, game);
       const radius = Math.hypot(player.x, player.z);
-      const across = player.z * Math.cos(game.sweep) - player.x * Math.sin(game.sweep);
+      const across = player.z * Math.cos(game.sweep) - player.x * Math.sin(game.sweep)-sweepOffset(game.elapsed);
       const sweepThreat = game.rotating && radius < 5 && Math.abs(across) < 0.82;
       const windThreat = game.hazard?.kind === 'wind' &&
         game.hazard.start > game.elapsed &&
@@ -134,16 +135,29 @@ function makeHumanLikeController(seed, style) {
       // controller does not receive extra points for staying grounded.
       const jump = player.grounded && (sweepThreat || tileThreat || (windThreat && radius > game.zone * 0.65));
       if (x || z) stats.activeInputTicks++;
-      if (jump) stats.jumpCommands++;
+      if (jump||evade) stats.jumpCommands++;
       stats.distanceTravelled += Math.hypot(player.x - lastX, player.z - lastZ);
       lastX = player.x; lastZ = player.z;
-      game.input(playerId, { x, z, jump });
+      let shove=false,evade=false;
+      if(style==='duelist'&&player.grounded&&!threatened){
+        for(const other of game.players.values()){
+          if(other===player||!other.alive)continue;
+          const dx=other.x-player.x,dz=other.z-player.z,d=Math.hypot(dx,dz);
+          if(d>2.2||d<.01)continue;
+          if(other.shove.windup)evade=true;
+          if(!player.shove.cooldown&&random()<.65){
+            x=dx/d; z=dz/d; shove=true;
+            break;
+          }
+        }
+      }
+      game.input(playerId, { x, z, jump:jump||evade, shove });
     }
   };
 }
 
 const difficulties = ['Easy', 'Normal', 'Hard', 'INSANE'];
-const strategies = ['idle', 'cautious', 'roamer', 'aggressive'];
+const strategies = ['idle', 'cautious', 'roamer', 'aggressive', 'duelist'];
 const seedStart = Number(process.env.SEED_START || 1);
 const seedCount = Number(process.env.SEED_COUNT || 100);
 const summaries = [];
@@ -160,6 +174,8 @@ for (const difficulty of difficulties) {
     let abandoned=0;
     let otherResults = 0;
     const durations = [];
+    const eliminations={},combat={attempts:0,hits:0,dodges:0,humanAttempts:0,humanHits:0,guardTicks:0,cooldownTicks:0};
+    let beforeIsland=0,enteredFinal=0;
     const overtime = {};
     const strategyTotals = { activeInputTicks: 0, jumpCommands: 0, distanceTravelled: 0 };
 
@@ -175,10 +191,28 @@ for (const difficulty of difficulties) {
         updateBots(game, bots, difficulty);
         controller?.update(game, 'human');
         game.tick();
+        if(game.phase==='playing')for(const p of game.players.values()){
+          if(!p.alive)continue;
+          if(p.shove.guard>0)combat.guardTicks++;
+          if(p.shove.cooldown>0)combat.cooldownTicks++;
+        }
       }
 
       if (game.phase !== 'result') throw new Error(`${difficulty}/${strategy} seed ${seed} did not finish`);
       durations.push(game.elapsed);
+      if(game.elapsed<ROUND.island)beforeIsland++;
+      if(game.finalIslandCollapseStarted)enteredFinal++;
+      for(const p of game.players.values()){
+        for(const key of ['attempts','hits','dodges'])combat[key]+=p.shove[key];
+        if(p.id==='human'){
+          combat.humanAttempts+=p.shove.attempts;
+          combat.humanHits+=p.shove.hits;
+        }
+        if(p.alive)continue;
+        const phase=p.eliminatedAt<ROUND.pressure?'opening':p.eliminatedAt<ROUND.sudden?'middle':p.eliminatedAt<ROUND.island?'sudden':'island';
+        const cause=phase+'/'+p.reason;
+        eliminations[cause]=(eliminations[cause]??0)+1;
+      }
       if(game.suddenDeath) overtime[game.resultReason]=(overtime[game.resultReason]??0)+1;
       if (game.resultReason === 'last_survivor') {
         lastSurvivorWins++;
@@ -212,6 +246,9 @@ for (const difficulty of difficulties) {
       humanStrategy: strategy,
       seedStart,
       seedEnd: seedStart + seedCount - 1,
+      beforeIsland, enteredFinal, beforeIslandShare:beforeIsland/seedCount,
+      finalShare:enteredFinal/seedCount, eliminations, combat,
+      minimumSeconds:durations[0],maximumSeconds:durations.at(-1),
       rounds: seedCount, overtime, durationsBySeed: [...unsorted],
       lastSurvivorWins,
       humanLastSurvivorWins,
@@ -235,10 +272,11 @@ for (const difficulty of difficulties) {
 process.stdout.write(JSON.stringify({
   simulation: 'idle and imperfect active human-like strategies versus three original game bots',
   fixedStepHz: Math.round(1 / STEP),
-  maxRoundSeconds: 150,
+  maxRoundSeconds: ROUND.timeout,
   seedsPerDifficultyAndStrategy: seedCount,
   seedRange: [seedStart, seedStart + seedCount - 1],
   strategyDefinitions: {
+    duelist: 'Aggressive routing plus ordinary directional shove and jump counters.',
     idle: 'No movement or jump input.',
     cautious: 'Reactive inward routing, safe connected tiles, warning avoidance and sweep jumps.',
     roamer: 'Frequent short-range exploration with reactive hazard avoidance and sweep jumps.',
