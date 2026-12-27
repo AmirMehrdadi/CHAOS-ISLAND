@@ -57,3 +57,17 @@ test('QA-11 future collapsing bridge cannot support a planned walking leg',async
   assert.equal(leg(g,a,g.tiles[0],false),null);
 });
 
+
+test('QA-02 final sweep displaces a camper while a timed jump clears it',()=>{
+  const game=new Game(()=>0);
+  const a=game.add('a','A'),b=game.add('b','B');
+  game.elapsed=199;
+  game.phase='playing';
+  game.nextEvent=250;
+  a.x=a.z=b.x=b.z=0;
+  game.input(b.id,{x:0,z:0,jump:true});
+  game.tick();
+  assert.ok(Math.hypot(a.x,a.z)>1.42);
+  assert.equal(Math.hypot(b.x,b.z),0);
+  assert.equal(b.jumpSeq,1);
+});

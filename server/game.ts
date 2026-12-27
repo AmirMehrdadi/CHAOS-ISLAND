@@ -21,8 +21,9 @@ export function movePlayer(p:Player,world:Surface,oldBridge:number,gust:number,d
     const input=p.input;if(!p.grounded)p.coyoteTime=Math.max(0,p.coyoteTime-dt);else p.coyoteTime=.12;p.coyoteJump=false;p.x+=(input.x*6+gust*(p.grounded?1:1.35))*dt;p.z+=input.z*6*dt;if(input.x||input.z)p.angle=Math.atan2(input.x,input.z);const wantsJump=input.jump||p.jumpBuffer>0;if(wantsJump&&(p.grounded||p.coyoteTime>0)){p.coyoteJump=!p.grounded;p.jumpSeq++;p.vy=gust?6.8:7.5;p.grounded=false;p.coyoteTime=0;p.jumpBuffer=0}else if(p.jumpBuffer>0)p.jumpBuffer=Math.max(0,p.jumpBuffer-dt);input.jump=false;p.vy-=18*dt;const previous=p.y;p.y+=p.vy*dt;const along=p.x*Math.cos(world.sweep)+p.z*Math.sin(world.sweep);
     const across=p.z*Math.cos(world.sweep)-p.x*Math.sin(world.sweep);
     if(world.rotating && Math.abs(along)<Math.min(5,world.zone) && Math.abs(across)<.24 && p.grounded && previous===0){
-      p.x-=Math.sin(world.sweep)*.55;
-      p.z+=Math.cos(world.sweep)*.55;
+      const push=world.at!==undefined&&world.at>=195?1.65:.55;
+      p.x-=Math.sin(world.sweep)*push;
+      p.z+=Math.cos(world.sweep)*push;
       // Start above the surface so the next descending crossing can land.
       p.vy=3;
       p.y=previous+p.vy*dt;
@@ -59,6 +60,7 @@ export class Game {
       p.ack=v.seq;
     }
     let x=Math.max(-1,Math.min(1,v.x)), z=Math.max(-1,Math.min(1,v.z)); const n=Math.hypot(x,z); if(n>1){x/=n;z/=n} p.input={x,z,jump:p.input.jump||v.jump};if(v.jump)p.jumpBuffer=Math.max(p.jumpBuffer,.12); }
+  get at(){return this.elapsed}
   get rotating(){return sweepActive(this.elapsed,this.hazard,this.nextEvent)}
   hazards() {
     this.sweep=this.elapsed*(.65+this.elapsed/450);
@@ -254,6 +256,7 @@ function safe(game:Game,tile:Tile,time:number) {
 }
 
 export function sweepActive(time:number,hazard:Game['hazard'],nextEvent:number){
+  if(time>=196.5)return true;
   if(time>=180)return (time-180)%5>=1.5 && (time-180)%5<3.5;
   return time>24 && (!hazard||time>=hazard.start+3) && time<nextEvent-1;
 }

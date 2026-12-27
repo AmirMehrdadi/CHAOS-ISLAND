@@ -74,6 +74,8 @@ export function hazardView(scene) {
     if(!playing) return '';
     if(rotor.visible && !state.rotating) return 'BAR STARTS IN '+Math.max(1,Math.ceil(24-elapsed));
     if(state.finalIslandCollapseStarted){
+      if(elapsed>=196.5)return 'POWER BAR · JUMP OR DODGE';
+      if(elapsed>=195)return 'POWER BAR IN '+Math.ceil(196.5-elapsed);
       const cycle=(elapsed-180)%5;
       if(cycle<1.5)return 'LEAVE CRACKS · BAR IN '+Math.ceil(1.5-cycle);
       return state.rotating?'JUMP THE RED BAR':'CRACKS SINK · MOVE TO GREEN';
