@@ -18,7 +18,7 @@ function receive(snapshot){
 import { hazardView } from './hazards.js';
 import { Game } from '../server/game.ts';
 import * as THREE from 'three';
-import { Client } from 'colyseus.js';
+import { Client } from '@colyseus/sdk';
 import './style.css';
 import { createSolo } from './solo.js';
 import { playerFeedback } from './feedback.js';
@@ -204,6 +204,8 @@ function bindRoom(){
   motion=new Motion();
   camera.lookAt(0,0,0);show('#lobby',false);
   const boundRoom=room;
+  // Keep the existing token retry loop as the sole owner of reconnects.
+  boundRoom.reconnection.enabled=false;
   clockSync=new ArenaClock();
   boundRoom.onMessage('clock',({sent,server})=>{
     if(room!==boundRoom)return;

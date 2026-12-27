@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
-import { Client } from 'colyseus.js';
+import { Client } from '@colyseus/sdk';
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function waitFor(fn, description, timeout = 8000) {
@@ -40,10 +40,10 @@ test('QA-04 host exits during vote, countdown reconnect pauses, lone survivor ca
   const hostState = watch(host);
   const initial = await waitFor(() => hostState.current, 'room snapshot');
   const lookup = await (await fetch(`http://127.0.0.1:${port}/room/${initial.code}`)).json();
-  assert.equal(lookup.roomId, host.id, 'room code resolves to the created room');
+  assert.equal(lookup.roomId, host.roomId, 'room code resolves to the created room');
   const guest = await client.joinById(lookup.roomId, { name: 'Guest' }); rooms.push(guest);
   const guestState = watch(guest);
-  const third=await client.joinById(host.id,{name:'Third'});
+  const third=await client.joinById(host.roomId,{name:'Third'});
   rooms.push(third);
   const state=watch(third);
   await waitFor(()=>state.current?.players.length===3,'three members');

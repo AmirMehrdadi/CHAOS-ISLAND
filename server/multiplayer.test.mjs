@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
-import { Client } from 'colyseus.js';
+import { Client } from '@colyseus/sdk';
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function waitFor(fn, description, timeout = 8000) {
@@ -40,12 +40,12 @@ test('real clients: capacity, start, reconnection, elimination and rematch', { t
   const hostState = watch(host);
   const initial = await waitFor(() => hostState.current, 'room snapshot');
   const lookup = await (await fetch(`http://127.0.0.1:${port}/room/${initial.code}`)).json();
-  assert.equal(lookup.roomId, host.id, 'room code resolves to the created room');
+  assert.equal(lookup.roomId, host.roomId, 'room code resolves to the created room');
   const guest = await client.joinById(lookup.roomId, { name: 'Guest' }); rooms.push(guest);
   const guestState = watch(guest);
-  for (let i=0; i<4; i++) { const room = await client.joinById(host.id, { name:`Extra ${i}` }); rooms.push(room); watch(room); }
+  for (let i=0; i<4; i++) { const room = await client.joinById(host.roomId, { name:`Extra ${i}` }); rooms.push(room); watch(room); }
   await waitFor(() => hostState.current?.players.length === 6, 'six players');
-  await assert.rejects(client.joinById(host.id, { name:'Seventh' }));
+  await assert.rejects(client.joinById(host.roomId, { name:'Seventh' }));
   const third = rooms[2];
   for (const room of rooms.splice(3)) await room.leave();
   await waitFor(() => hostState.current?.players.length === 3, 'three players');
@@ -104,7 +104,7 @@ test('real clients: capacity, start, reconnection, elimination and rematch', { t
   const expiryHost = await client.create('island', { name: 'Expiry Host' }); rooms.push(expiryHost);
   const expiryHostState = watch(expiryHost);
   await waitFor(() => expiryHostState.current, 'expiry room snapshot');
-  const expiryGuest = await client.joinById(expiryHost.id, { name: 'Expiry Guest' }); rooms.push(expiryGuest);
+  const expiryGuest = await client.joinById(expiryHost.roomId, { name: 'Expiry Guest' }); rooms.push(expiryGuest);
   const expiredToken = expiryGuest.reconnectionToken;
   expiryGuest.connection.close(4002);
   await waitFor(() => expiryHostState.current?.players.length === 1, 'expired reconnect removed from room', 26000);

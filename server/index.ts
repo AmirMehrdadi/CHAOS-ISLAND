@@ -1,5 +1,4 @@
-import { createServer } from 'node:http';
-import { Server, Room, Client, matchMaker } from '@colyseus/core';
+import { Server, Room, Client, matchMaker, createRouter, createEndpoint } from '@colyseus/core';
 import { WebSocketTransport } from '@colyseus/ws-transport';
 import { Game, STEP } from './game.js';
 
@@ -77,9 +76,45 @@ class IslandRoom extends Room {
     if(players.length>=2&&players.every(p=>p.connected&&p.ready))this.game.begin();
   }
   onJoin(client:Client,options:{name?:unknown}) {if(this.game.phase!=='lobby')throw new Error('Round already started');const name=typeof options.name==='string'?options.name.trim().slice(0,16):'';this.game.add(client.sessionId,name||'PLAYER');log('player_joined',{roomId:this.roomId,sessionId:client.sessionId});}
-  async onLeave(client:Client,consented:boolean) {const p=this.game.players.get(client.sessionId);if(!p)return;p.connected=false;p.ready=false;p.input={x:0,z:0,jump:false};if(!consented){try{await this.allowReconnection(client,20);p.connected=true;this.evaluateRematch();return}catch{}}
-    this.game.leave(client.sessionId);this.rates.delete(client.sessionId);this.evaluateRematch();log('player_left',{roomId:this.roomId,sessionId:client.sessionId}); }
+  onDrop(client:Client) {
+    const player=this.game.players.get(client.sessionId);
+    if(!player)return;
+    player.connected=false;
+    player.ready=false;
+    player.input={x:0,z:0,jump:false};
+    // Colyseus 0.17 calls onLeave after the reservation expires.
+    this.allowReconnection(client,20);
+  }
+  onReconnect(client:Client) {
+    const player=this.game.players.get(client.sessionId);
+    if(!player)return;
+    player.connected=true;
+    this.evaluateRematch();
+  }
+  onLeave(client:Client) {
+    if(!this.game.players.has(client.sessionId))return;
+    this.game.leave(client.sessionId);
+    this.rates.delete(client.sessionId);
+    this.evaluateRematch();
+    log('player_left',{roomId:this.roomId,sessionId:client.sessionId});
+  }
   onDispose(){log('room_disposed',{roomId:this.roomId})}
 }
-const port=Number(process.env.PORT||2567);const http=createServer(async(req,res)=>{if(req.url?.startsWith('/room/')){const code=req.url.slice(6).toUpperCase();res.setHeader('Access-Control-Allow-Origin','*');res.setHeader('Content-Type','application/json');if(!/^[A-Z2-9]{6}$/.test(code)){res.writeHead(400);res.end('{}');return}const rooms=await matchMaker.query({name:'island'});res.end(JSON.stringify({roomId:rooms.find(r=>r.metadata?.code===code&&!r.locked)?.roomId||null}));return}res.writeHead(200,{'Content-Type':'text/plain'});res.end('CHAOS ISLAND server');});
-const server=new Server({transport:new WebSocketTransport({server:http})});server.define('island',IslandRoom);server.listen(port).then(()=>log('listening',{port})).catch(e=>{log('fatal',{error:String(e)});process.exit(1)});
+const port=Number(process.env.PORT||2567);
+const server=new Server({transport:new WebSocketTransport()});
+// The 0.17 router also installs the SDK matchmaking routes and CORS headers.
+server.router=createRouter({
+  health:createEndpoint('/',{method:'GET'},async()=>new Response('CHAOS ISLAND server')),
+  lookup:createEndpoint('/room/:code',{method:'GET'},async ctx=>{
+    const code=ctx.params.code.toUpperCase();
+    if(!/^[A-Z2-9]{6}$/.test(code))return Response.json({},{status:400});
+    const rooms=await matchMaker.query({name:'island'});
+    const found=rooms.find(r=>r.metadata?.code===code&&!r.locked);
+    return Response.json({roomId:found?.roomId??null});
+  })
+});
+server.define('island',IslandRoom);
+server.listen(port).then(()=>log('listening',{port})).catch(e=>{
+  log('fatal',{error:String(e)});
+  process.exit(1);
+});

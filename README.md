@@ -66,9 +66,9 @@ Seeded QA simulations run 100 rounds for each difficulty and each of four human 
 
 ## Production dependency review
 
-The production lockfile resolves @colyseus/ws-transport 0.15.3 through @colyseus/core 0.15.57 to nanoid 2.1.11. npm reports one high finding and two inherited moderate findings. Invalid generator sizes can cause unpredictable IDs, integer overflow or nontermination. Core calls the default generator with size 9 for room, session, process, IPC and reconnection IDs. The game exposes no size parameter. The separate PostCSS copy is 3.3.20.
+R11 moves the server, WebSocket transport and browser SDK together to Colyseus 0.17 with schema 4. The 0.16 server line still requires nanoid 2.x. Core 0.17.57 accepts ^3.3.11 and npm resolved 3.3.20 without overrides. Express supplies the transport's runtime peer. Keep Node 22 or newer and release both ends together after approval.
 
-Core expects a callable default export and declares ^2.0.0. The audited fixes require at least 3.3.18 with named exports. Plan a coordinated migration of core, transport, schema and client SDK in a staging branch. npm suggests core 0.18.30 and transport 0.18.5. Verify peers, update lifecycle hooks and retest room lookup, joining, reconnect and rematch before releasing both ends together. Require a clean production audit.
+The room uses the 0.17 drop and reconnect lifecycle with a 20-second reservation. Browser retries remain application-managed. The independent production audit and lockfile approval are pending. See the [migration guide](https://docs.colyseus.io/migrating/0.17) and [reconnection reference](https://0-17.docs.colyseus.io/room/reconnection).
 
 Supply PORT in the server process environment. Vite reads .env files separately. Forward /room/, /matchmake/ and socket upgrades on the same public origin. Check that the Pages variable is populated before building.
 
