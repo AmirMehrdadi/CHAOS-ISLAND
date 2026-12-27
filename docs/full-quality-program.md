@@ -276,3 +276,277 @@ The following names come from the final Node test runs. The R3 tests were alread
 
 - `six independent palettes, single land and victory transitions, reset and disposal`
 - `failed rig falls back`
+
+## R10 pre-release evidence
+
+**HOLD for independent review.** This section supersedes earlier QA mappings. The original Persian register is reproduced verbatim under each ID below, including the original remediation and acceptance text. Reproduction refers to this local candidate or explicitly identified R9 evidence. Testing the original deployed service, hosted Actions and physical devices is pending.
+
+Game base `c7b1b6fbc57975ec86bf397260c9bf0493215460`. Mango stays isolated at `cc06f2eaa92d54e668f22c323ea6eb0e11575174` and Lab at `c3cdbae` with its local edits. No Mango runtime acceptance transfers to this branch.
+
+### Local evidence
+
+- Baseline 85. Closing `npm test` passed 92 in 22.90 s, zero skips or failures. Typecheck and production build succeeded with the large chunk warning. Seven additions comprise five cases in `server/r10.test.mjs`, one in `server/r10-room.test.mjs` and one in `server/r10-quality.test.mjs`. Historical QA labels in tests are preserved. The register below governs attribution.
+- Browser names refer to `QA_ONLY` in `server/browser-qa.mjs`. Stage runs included default graphics, cycles, geometry, collapse, outages, linkMatrix, onboarding, mobile, matches for 2–6 contexts and stress. These ran on the individual changes. The final bundle was checked separately by `server/production-smoke.mjs`. Multiplayer used local Colyseus sockets and separate Chrome contexts. Friends on independent devices still need a full round, common standings and rematch.
+- QA-09 used a 100 ms maximum pairwise first-frame difference at sink and disappearance. Three clients had 15/75/125 ms base inbound snapshot delays plus 0/9/18 ms jitter, every tenth update dropped and one outage through disappearance. Sink skew 17.8 ms, disappearance skew 17.9 ms and durations 450.2–450.8 ms. An earlier runner timed out waiting for notice and another delivered stale simulated messages after leave. The corrected harness closes the active connection and discards delayed callbacks belonging to a replaced room. The observer uses frame timestamps. Clock probes assume symmetric delay. Loss of the entire warning, background suspension and asymmetric clock bias can still cause visual disagreement.
+- QA-06 exercised two real clients. Values in ms measure time from keydown to the first changed local avatar coordinate and observed authority jump counter. Each direction discarded 1 or 3 messages per first 100 and alternated ±8 ms around half the target RTT. Movement, jump, both jump counters and final guest elimination and winner were checked. Each cell has one sample. These are synthetic messages, excluding display scanout and mobile radio.
+
+| Added RTT ms | Loss % | Move | Jump | Authority |
+|---|---:|---:|---:|---:|
+|30|1|12.1|2.4|184.0|
+|30|3|19.0|2.9|102.5|
+|150|1|17.7|2.0|251.8|
+|150|3|8.3|8.3|225.4|
+|250|1|5.6|5.6|322.7|
+|250|3|8.1|8.1|308.4|
+
+- QA-18 Chrome six-client first-page 720×540 samples. Before, 897 frames over 15.03 s averaged 16.74 ms, peak 83.2 ms, 222.14 calls, heap 12.80→18.21 MB, task time 1.65 s, listeners 75→75. After, 6,262 frames over 120.89 s averaged 19.17 ms, peak 183.3 ms, 212.72 calls, heap 11.07→21.95 MB, task time 16.42 s, listeners 76→72. Different durations and concurrent simulation load preclude a performance improvement claim. Hidden frames skip world updates. Waves update at up to 30 Hz. The fragment pool is capped at 80. Manual Low and High complement automatic recovery.
+- QA-19 Chrome with 10 Mbps throughput and 50 ms added latency. Initial smoke failed the zero-external-requests assertion on two Google requests. Final sample reached the enabled menu and canvas at 557.6 ms and play at 6303.1 ms including countdown. Zero external requests and page exceptions. Bundle raw/gzip kB for HTML 0.60/0.38, CSS 7.79/2.73 and JS 619.80/163.46. No additional build assets.
+- QA-20 release eligibility now checks an independently approved lockfile digest. A missing approval or mismatch blocks upload. Automated vulnerability analysis and independent application security review remain BLOCKED. The historical README flags the Colyseus dependency migration as outstanding. Functional controls exercised include normalizing finite movement, server-owned winners, room capacity/readiness, reconnect expiry, input budgeting and disposal. No fresh vulnerability assessment, dependency clearance or hosted workflow run is claimed.
+
+### Gameplay evidence
+
+All groups use the same 100 seeds numbered 1–100 with 20 Hz simulation. Run `npm run qa:simulate`. Raw duration arrays are in seed order. The first recovery-window revision produced 302 exhaustion draws out of 1,600. Route checks yielded 316 in the next 1,600. The final version adds the strong sweep from 196.5 seconds, preceded by a 1.5 s cue. The stronger shove applies equally to grounded players. The sweep collision checks voluntary jumps first. The scheduled arena end and the 240 s timeout still use distinct draw paths. Difficulty includes the original INSANE label. The R10 simulation data below covers scripted players only.
+
+
+| Difficulty | Strategy | Runs | Agent | Bot | Sole | Sudden death | Same tick | Exhaustion | Timeout | Abandoned | Other | Score | Failed | Mean s | Median s | P95 s |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Easy | idle | 100 | 0 | 93 | 93 | 100 | 7 | 0 | 0 | 0 | 0 | 0 | 0 | 194.17 | 197.35 | 198.35 |
+| Easy | cautious | 100 | 66 | 30 | 96 | 100 | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 196.63 | 197.85 | 199.3 |
+| Easy | roamer | 100 | 21 | 70 | 91 | 100 | 9 | 0 | 0 | 0 | 0 | 0 | 0 | 195 | 197.35 | 198.35 |
+| Easy | aggressive | 100 | 30 | 66 | 96 | 100 | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 195.55 | 197.35 | 198.75 |
+| Normal | idle | 100 | 0 | 57 | 57 | 100 | 43 | 0 | 0 | 0 | 0 | 0 | 0 | 198 | 198 | 198.85 |
+| Normal | cautious | 100 | 71 | 21 | 92 | 100 | 8 | 0 | 0 | 0 | 0 | 0 | 0 | 198.44 | 198.45 | 199.65 |
+| Normal | roamer | 100 | 23 | 44 | 67 | 100 | 33 | 0 | 0 | 0 | 0 | 0 | 0 | 198.18 | 198 | 199.4 |
+| Normal | aggressive | 100 | 32 | 36 | 68 | 100 | 32 | 0 | 0 | 0 | 0 | 0 | 0 | 198.19 | 198 | 199.35 |
+| Hard | idle | 100 | 0 | 61 | 61 | 100 | 39 | 0 | 0 | 0 | 0 | 0 | 0 | 198.02 | 198 | 198.85 |
+| Hard | cautious | 100 | 78 | 18 | 96 | 100 | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 198.51 | 198.55 | 199.6 |
+| Hard | roamer | 100 | 23 | 51 | 74 | 100 | 26 | 0 | 0 | 0 | 0 | 0 | 0 | 198.14 | 198 | 198.85 |
+| Hard | aggressive | 100 | 37 | 41 | 78 | 100 | 22 | 0 | 0 | 0 | 0 | 0 | 0 | 198.29 | 198 | 199.35 |
+| INSANE | idle | 100 | 0 | 64 | 64 | 100 | 36 | 0 | 0 | 0 | 0 | 0 | 0 | 197.98 | 198 | 198.85 |
+| INSANE | cautious | 100 | 67 | 25 | 92 | 100 | 8 | 0 | 0 | 0 | 0 | 0 | 0 | 198.45 | 198.45 | 199.6 |
+| INSANE | roamer | 100 | 23 | 50 | 73 | 100 | 27 | 0 | 0 | 0 | 0 | 0 | 0 | 198.1 | 198 | 199.3 |
+| INSANE | aggressive | 100 | 32 | 52 | 84 | 100 | 16 | 0 | 0 | 0 | 0 | 0 | 0 | 198.24 | 198 | 199.35 |
+
+Sudden death counts rounds reaching 150 s and overlaps the result columns. All 1,600 reached it. There were 1,282 sole survivors and 318 same-tick falls. Every other result category was zero. Scripted cautious play won more often on Hard than Normal. Three bots may make the same movement decision and fall in synchrony. Review these draws before balance approval. Raw data [by group and seed](r10-seeds.json).
+
+### Implementation commits and paths
+
+```text
+ca5f3b8de2d28f2de9efd5224e0377e3c8253c49 R10 QA-02 telegraph periodic final sweeps and reserve recovery windows
+
+server/game.ts
+server/r10.test.mjs
+server/simulate-bots.mjs
+src/hazards.js
+d17c47f19d1e1f99803cefa1ecb88455fad1ccd1 R10 QA-04 pause reserved countdowns and restore a usable lobby on departure
+
+server/index.ts
+server/r10-room.test.mjs
+src/main.js
+44294d2a14b012f78573f100c78f2ef4daf836b8 R10 QA-09 compensate server snapshot age and deduplicate tile splashes across reconnect
+
+server/browser-qa.mjs
+server/index.ts
+server/r10.test.mjs
+src/main.js
+src/presentation.js
+f7298ca40191e30a1f745158cdd4fa4bf01a46cc R10 QA-11 guard cumulative collapse choices and reject legs crossing unknown hazards
+
+server/game.ts
+server/r10.test.mjs
+dbbd47c0d7c0e86922a8f82fcbb8528eb6325db9 R10 QA-05/06 expose measured RTT and exercise host outages and six impaired links
+
+server/browser-qa.mjs
+src/main.js
+src/style.css
+3b26a7aa439210eb7b14761f83b402b54290ba54 R10 QA-14 through QA-17 guide solo entry, protect keyboard focus and clear multi-touch state
+
+index.html
+server/browser-qa.mjs
+src/main.js
+src/style.css
+e73a70b691f823a60dde3636c39c676943371a65 R10 QA-02 telegraph a stronger final sweep with voluntary jump clearance
+
+server/game.ts
+server/r10.test.mjs
+src/hazards.js
+1fa99a871620b0f76509737585a869edb929ad45 R10 QA-18 add stable resolution recovery, hidden-page pause and debris reuse
+
+server/r10-quality.test.mjs
+src/main.js
+src/quality.js
+src/style.css
+src/world.js
+26fad9e7db41f54ef66e5178bb88a9f8c08d90db R10 QA-19/20 use local system fonts, smoke the throttled bundle and gate artifacts on dependency approval
+
+.github/workflows/deploy.yml
+README.md
+index.html
+server/production-smoke.mjs
+src/style.css
+
+```
+
+The evidence commit adds docs/r10-seeds.json and this R10 section. Retrieve its ID with `git log -1 --format=%H -- docs/full-quality-program.md`.
+
+## R10 acceptance matrix and original register
+
+### QA-01 — لابی ظاهراً فعال ولی هیچ دکمه‌ای کار نمی‌کند اگر WebGL ایجاد نشود
+**وضعیت:** بازتولید زنده + کد؛ `src/main.js:12–33, 99–110`.
+**ایراد:** ساخت renderer قبل از ثبت handlerهای دکمه‌ها است. در صورت شکست WebGL، لابی ناقص و بی‌واکنش باقی می‌ماند. سمت راست دسکتاپ نیز کاملاً تهی است.
+**اصلاح:** init با try/catch و feature detection، وضعیت loading، پیام واضح عدم پشتیبانی WebGL2 و دکمه راهنمای رفع مشکل یا تلاش مجدد. رابط نباید اجازهٔ شروع ناممکن بدهد. امکان context-loss/recovery را جدا بررسی کنید.
+**قبولی:** در مرورگر بدون WebGL بازیکن بلافاصله پیام استاندارد می‌بیند و هیچ دکمهٔ ظاهراً فعالِ بی‌واکنش باقی نمی‌ماند؛ در مرورگر دارای WebGL لابی و preview درست نمایش داده می‌شوند.
+
+**PARTIAL** · R9 YES via injected failure. Blocked unavailable entry, loss and restoration. Chrome graphics passed locally. Preview appearance needs a human check.
+
+### QA-02 — Hard و INSANE پایان جذاب ندارند
+**وضعیت:** ۴۰ شبیه‌سازی مستقیم؛ جدول بالا. `server/game.ts:51–72`؛ `src/solo.js:40–83`.
+**ایراد:** زون در ۱۸۰ ثانیه به حداقل می‌رسد و در ۲۴۰ ثانیه بازی با چند بازمانده مساوی تمام می‌شود. بدون حرکت انسان، همهٔ دورهای Hard و INSANE تا چهار دقیقه ادامه یافتند و مساوی شدند. Normal نیز ۱۹/۲۰ مساوی بود.
+**اصلاح:** طراحی sudden death خوانا و منصفانه بعد از یک آستانهٔ زمانی؛ الگوریتم بات‌ها نباید صرفاً در یک ناحیه امن بمانند. تعیین برنده با مهارت، نه انتخاب تصادفی. مساوی واقعی همزمان حفظ شود.
+**قبولی:** شبیه‌سازی مجدد حداقل ۱۰۰ seed برای هر دشواری، گزارش نرخ مساوی و توزیع مدت؛ هدف پیشنهادی برای ۲–۴ دقیقه دورها و کمتر از ۱۰٪ مساوی غیرهمزمان، با playtest انسانی.
+
+**PARTIAL** · Original stall absent in sampled R9. Recovery-only design exceeded the exhaustion target. Periodic final bar with timed jump clearance and stronger late shove. r10 final island and final sweep, phase2, solo, R3 result cases and seeded table. Human pacing and balance pending.
+
+### QA-03 — هیچ مسیر خروج، بازگشت یا تغییر Mode پس از شروع وجود ندارد
+**وضعیت:** استنتاج قطعی از UI و کد؛ `src/main.js:28–29, 113–140`، `src/solo.js:25`.
+**ایراد:** لابی انتظار تنها Start/Ready/Copy دارد؛ نتیجه فقط Rematch. بعد از شروع Solo گزینهٔ بازگشت، تغییر دشواری یا ترک مسابقه نیست. `close()` برای Solo وجود دارد اما هیچ کنترل خروجی آن را صدا نمی‌زند.
+**اصلاح:** Leave room / Main menu / Change difficulty؛ انتخاب تأیید خروج برای مسابقه آنلاین. پاک‌کردن interval، وضعیت، input و کنترل‌های قبلی، بدون reload اجباری.
+**قبولی:** از lobby، countdown، playing، spectator، result و reconnect، خروج/بازگشت تعریف‌شده و قابل تست است. ۲۰ بار حرکت بین modeها به حلقه یا room تکراری منجر نشود.
+
+**PARTIAL** · R9 exit reproduced working. Chrome onboarding, graphics, cycles and matches cover Leave, Back and rematches. The 20-cycle and all-state exit matrix awaits manual testing.
+
+### QA-04 — بن‌بست Rematch پس از ترک دوست
+**وضعیت:** یافتهٔ کد؛ `server/index.ts:21,26–27` و `src/main.js:134–135`.
+**ایراد:** rematch فقط با رسیدن پیام تازه بررسی می‌شود؛ بعد از رأی، دکمه برای بازیکن غیرفعال می‌شود. اگر تنها فرد آماده‌نشده خارج شود، بررسی مجددِ شرط شروع در onLeave دیده نمی‌شود. همچنین اگر فقط یک نفر بماند، مسیر خروج عمومی وجود ندارد.
+**اصلاح:** یک تابع واحد ارزیابی readiness، فراخوانی در تغییر عضویت/آمادگی؛ گزینه Cancel vote یا العودة به lobby؛ برای یک بازمانده گزینه ایجاد/پیوستن به اتاق جدید.
+**قبولی:** سه بازیکن، دو نفر آماده، نفر سوم خارج؛ دو نفر باقی‌مانده بدون بن‌بست دور جدید یا لابی قابل استفاده دارند. تست ۲→۱، خروج Host و reconnect نیز لازم است.
+
+**PASS** · Original 3→2 already covered. Countdown advanced 0.5 s offline before fix. r10-room and multiplayer real socket tests cover cancellation, host departure, reserved reconnect, vote reevaluation, 3→2, 2→1 and disposal. Chrome cycles and matches passed locally.
+
+### QA-05 — تعامل با اتصال اینترنت ناپایدار کامل نیست
+**وضعیت:** یافتهٔ کد؛ `src/main.js:83–84,154`، `server/index.ts:26–27`.
+**ایراد:** هنگام Connecting دکمه‌ها غیرفعال نمی‌شوند، timeout واضح یا Cancel وجود ندارد. Render free tier ممکن است برای اولین join بیدار شود. روی شکست reconnect، لابی باز می‌شود ولی state/room قبلی صریحاً پاک نمی‌شوند. حلقه ارسال input همچنان به phase قبلی وابسته است؛ احتمال رابط متناقض یا عملیات روی room بسته وجود دارد؛ وقوع در شبکه واقعی هنوز تست نشده.
+**اصلاح:** state machine برای Idle / Connecting / Connected / Reconnecting / Failed / Leaving، قفل کلیک تکراری، timeout، Retry و cleanup. پیام‌های قابل فهم برای room full/invalid/started/offline.
+**قبولی:** slow network، قطع ۵/۲۰/۳۰ ثانیه، reconnect موفق و ناموفق، دوبار کلیک Create، و host disconnect همگی بدون گیرکردن و بدون اتاق تکراری روی دامنه واقعی تست شوند.
+
+**PARTIAL** · R9 had retries. Local 5/20/30 s outages tested. Chrome outages delayed create 800 ms and double-clicked once, observed one room, retained host at 5 s and recovered to menu with promoted peer at 20 and 30 s. Real domain and carrier pending.
+
+### QA-06 — حرکت آنلاین تأخیر ذاتی دارد
+**وضعیت:** کد؛ `server/game.ts:1`، `src/main.js:154–155`، README.
+**ایراد:** input در ۲۰Hz فرستاده می‌شود؛ سرور ۲۰Hz snapshot می‌دهد و کلاینت صرفاً position را lerp می‌کند. local prediction/reconciliation در سورس نیست. در ایران و بین ISPها، jump و حرکت ممکن است با تأخیر حس شوند. این ریسک است، نه تأخیر اندازه‌گرفته‌شده.
+**اصلاح:** first measure latency/input-to-motion؛ سپس prediction/reconciliation برای حرکت خودی، interpolation زمان‌مند برای دیگران، اصلاح نرم و نمایش ping/unstable network. ابتدا ضرورتی ندارد tickrate را کورکورانه بالا ببرید.
+**قبولی:** روی RTTهای ۳۰/۱۵۰/۲۵۰ms و packet loss ۱/۳٪؛ ورودی حرکتی و jump پاسخ‌گو، نتیجه و وضعیت سقوط بین دو کلاینت سازگار.
+
+**PARTIAL** · Local prediction inherited. RTT display missing. Chrome linkMatrix plus R3 and R6. RTT display uses separate clock probes. Delayed input and snapshot paths excluded these probes. Human feel and actual ISP testing open.
+
+### QA-07 — عبور از لبه بسیار تنبیهی است / امکان بازیابی ندارد
+**وضعیت:** تست موتور؛ `server/game.ts:60–71`.
+**ایراد:** در تست با حرکت از x=10.05 به x=11.25 بازیکن شروع به افتادن کرد؛ با چهار tick برگشت به x=10.05، دوباره grounded نشد (y=-0.675). بعد از پایین رفتن از سطح، شرط land مانع بازگشت می‌شود. ممکن است عمدی باشد ولی حس ناعادلانه دارد.
+**اصلاح:** coyote time کوتاه، jump buffer و grace منطقی برای لبه؛ نمایش بصری دقیق مرز امن. اگر خروج از ring عمداً کشنده است، هشدار خوانا قبل از افتادن لازم است.
+**قبولی:** تست قابل تکرار روی لبه tile، hole، ring و bridge؛ پرش به‌موقع موفق شود و اوت‌بودن واقعی نجات نامحدود ندهد.
+
+**PASS** · Grace inherited. R3 tile, hole, ring and bridge cases landed at 50/100 ms and failed after 150 ms. Node only.
+
+### QA-08 — بازیکنان عملاً از داخل هم عبور می‌کنند
+**وضعیت:** تست موتور؛ `server/game.ts:55–72`. دو بازیکن در یک نقطه پس از tick روی هم باقی ماندند. در ۲۰ seed با دو بازیکن بی‌حرکت از مرکز، همه دورها draw بودند (میانگین ۸۰٫۶ ثانیه؛ حذف همزمان).
+**ایراد:** هم‌پوشانی شخصیت‌ها و نبود تعامل اجتماعی فیزیکی، خوانایی و کل‌کل را کم می‌کند. این تصمیم طراحی اولیه می‌تواند عمدی باشد.
+**اصلاح:** identity marker واضح، تفکیک دیداری/offset؛ playtest برخورد نرم (بدون هل‌دادن افراطی و بدون افزودن سیستم جنگی). نتیجه مساوی واقعی همزمان همچنان منصفانه است.
+**قبولی:** شخصیت‌ها در ناحیه کوچک قابل تشخیص‌اند؛ برخورد یا انتخاب عدم برخورد مشخص و آزموده شده، هیچ teleport یا stuck رخ نمی‌دهد.
+
+**PARTIAL** · Inherited contact solver separates coincident starts. R3/R4 grounded, airborne and ordering cases for 2–6. Chrome matches. Human recognition and stuck-state soak pending.
+
+### QA-09 — سقوط جزیره به اندازهٔ وعده طرح اصلی نمایشی نیست
+**وضعیت:** تحلیل کد، نه مشاهده مستقیم سه‌بعدی؛ `server/game.ts:14,54`، `src/main.js:148`، `src/world.js`.
+**ایراد:** زمین ۹۷ قطعه مربعی است (شمارش مستقیم موتور)، قطعهٔ gone با visible=false ناپدید می‌شود؛ افکت خاک و تکه‌های کوچک هست، ولی جداشدن، چرخیدن و فرورفتن تودهٔ زمین با درخت‌ها در کد دیده نمی‌شود. طراحی اولیه FRACTURE بر همین WOW moment تکیه داشت.
+**اصلاح:** ماژول‌های نامنظم بصری روی collision ساده؛ crack → shake → sink/tilt → splash به صورت انیمیشن کنترل‌شده؛ زمان collision drop و فریم سقوط همگام باشند. ابتدا فقط یک رویداد شاخص را عالی کنید.
+**قبولی:** یک ویدئوی ۱۰ ثانیه‌ای از واژگونی قطعه بزرگ، بدون اختلاف visual/collision، قابل فهم روی موبایل؛ بازیکن فرصت فرار داشته باشد.
+
+**PARTIAL** · R9 observed up to 165.4 ms disappearance skew. r10 clock, R3 and R4 deadline cases and Chrome collapse. Packet delay compensation and once-per-deadline splash. A 10 s mobile clip of a large irregular overturning chunk with trees remains open.
+
+### QA-10 — هندسهٔ زون، tile و collision دقیقاً یکسان نیست
+**وضعیت:** یافته کد؛ `server/game.ts:71`، `src/main.js:37–38,129,148`.
+**ایراد:** حلقه تصویری فقط مرز است و قطعه‌های خارج زون می‌توانند ظاهراً سالم بمانند، ولی دیگر ground معتبر نیستند. تلگراف رنگ/شکل مورد نیاز برای بیرون حلقه از خود زمین واضح نیست.
+**اصلاح:** به‌وضوح علامت‌گذاری بخش خارج zone، افکت نزدیک‌شدن به مرز و هشدار قابل تشخیص؛ renderer و collision از یک مدل مشترک تبعیت کنند.
+**قبولی:** بازیکن تازه‌وارد حداقل در ۹۰٪ تست‌ها قبل از ورود به زمین غیرایمن خطر را تشخیص دهد؛ نقاط روی مرز با تست هندسی مقایسه شوند.
+
+**PARTIAL** · R9 clipping present. Chrome geometry passed 23 checks and R3 boundary cases passed. Newcomer 90% recognition test pending.
+
+### QA-11 — بعضی مسیرهای فرار ممکن است غیرقابل عبور شوند
+**وضعیت:** ریسک قطعی از نبود کنترل دسترسی مسیر؛ `server/game.ts:19–54` و `src/solo.js:47–63`.
+**ایراد:** حذف تصادفی ماژول‌ها مسیر امنِ قابل رسیدن را تضمین نمی‌کند؛ بات وقتی هیچ مسیر واضح نیست، fallback به choices را انجام می‌دهد که ممکن است آن‌سوی حفره باشد.
+**اصلاح:** graph اتصال tileهای باقی‌مانده و بررسی فاصله پرش و زمان هشدار؛ جلوگیری از حذف ناگهانی آخرین مسیر قابل دسترس.
+**قبولی:** شبیه‌سازی seedها و تست هندسه مسیر؛ هیچ elimination نتیجه رویداد بدون فرصت واکنش نباشد مگر خطای قبلی بازیکن.
+
+**PARTIAL** · A single remaining stepping stone could be scheduled. r10 bridge and stepping-stone tests, R3/R4 legs and R9 opening replays. Guard rolls back unsafe cumulative warnings for nearby grounded players. Up to 18 ticks per leg plus two onward legs. Unknown events, aerial origins, contact, terminal collapse and human reaction are outside the guarantee.
+
+### QA-12 — تکرارپذیری رویدادها و شروع کند
+**وضعیت:** کد؛ `server/game.ts:9,19–47,54,63`.
+**ایراد:** پس از اولین انتخاب، سه hazard به ترتیب چرخشی تکرار می‌شوند؛ اولین event حدود ۱۲ ثانیه و collapse بعد از ۱۵ ثانیه، rotor بعد از ۲۰/۲۴ ثانیه. برای بازی کوتاه، فاصلهٔ زیاد تا نخستین هیجان و الگوی قابل حدس ممکن است rematch را ضعیف کند.
+**اصلاح:** رویداد کوچک و خوانا در چند ثانیه نخست، ترکیب constrained random و شدت تدریجی، نه افزایش تصادفی خطر.
+**قبولی:** با ۱۲–۲۰ playtester واقعی، فهم هدف ≤۱۵ ثانیه، تمایل به rematch ≥۷۰٪؛ تفاوت محسوس بین دورها.
+
+**PARTIAL** · R9 has seeded variation and first hazard around 12 s. R3/R4/R9 seeded cases. Human 12–20 player study and rematch preference pending.
+
+### QA-13 — نتیجه مسابقه برای تماشاگر و بازیکن کم‌اطلاعات است
+**وضعیت:** کد؛ `src/main.js:136–146,159` و `src/feedback.js`.
+**ایراد:** فقط «ELIMINATED»، «DRAW» یا «YOU SURVIVED» و نام برنده؛ بدون زمان بقا، دلیل حذف، رتبه و امکان انتخاب بازیکن برای تماشا. دور مساوی برای همه غیر برنده صدای defeat پخش می‌کند.
+**اصلاح:** رتبه و زمان بقا و علت مشخص حذف (استنتاج از رخداد simulation)، next/previous spectator، حالت صوتی neutral برای draw و تجربه برد قوی.
+**قبولی:** بعد از هر حذف بازیکن دلیل را می‌فهمد؛ نتیجه برای همه یکسان است، draw به‌عنوان باخت نمایش داده نشود.
+
+**PARTIAL** · R9 standings and selection present. R3/R4 reasons, rank and departure tests, Chrome geometry draw fixtures and linkMatrix shared winner. Human comprehension pending.
+
+### QA-14 — آموزش و اولین تجربه ضعیف
+**وضعیت:** لابی واقعی + `src/main.js:12–29`.
+**ایراد:** اصطلاح «sweep» برای کاربر جدید مبهم است. فقط نام و دو دکمه؛ کنترل‌ها پشت HUD مسابقه هستند و countdown فقط ۵ ثانیه. در صورت شکست گرافیک، هیچ تصویر جایگزین نیست.
+**اصلاح:** پیام «حرکت کن، بپر، از زمین نارنجی دور شو» با آیکون، preview/fallback مناسب، آموزش سه‌مرحله‌ای کوتاه و قابل skip، توضیح Solo با ۳ بات پیش از کلیک.
+**قبولی:** ۹۰٪ کاربران تازه در کمتر از ۱۵ ثانیه هدف و کنترل را بفهمند بدون توضیح سازنده.
+
+**PARTIAL** · Missing tutorial reproduced. Chrome onboarding exercises skippable three-step Solo guide and three-bot explanation. Newcomer 15 s comprehension study pending.
+
+### QA-15 — کلید Space در منو هم دزدیده می‌شود
+**وضعیت:** کد؛ `src/main.js:153–154`.
+**ایراد:** listener عمومی برای Space در تمام phaseها preventDefault می‌کند. ممکن است تایپ نام دارای فاصله و فعال‌سازی دکمه از طریق کیبورد مختل شود؛ پرش ذخیره‌شده در ورودی تا شروع بازی اثر بگذارد.
+**اصلاح:** فقط هنگام playing و focus گیم input را بگیر؛ برای textbox/textarea/button و menu رفتار عادی مرورگر را حفظ کن، reset همه inputها در تغییر phase.
+**قبولی:** تایپ «Amir QA»، Tab/Space برای دکمه، بازگشت و شروع Solo بدون پرش ناخواسته.
+
+**PASS** · R9 playing handler captured button Space by inspection. Chrome onboarding types Amir QA, tabs, activates with Space, goes back, checks countdown, mute and jump. Keys clear on phase, focus, blur and visibility changes.
+
+### QA-16 — کنترل لمسی و Safe Area نیاز به کار دارد
+**وضعیت:** بررسی CSS/JS نه تست iPhone؛ `src/style.css:8–12,42`، `src/main.js:153`.
+**ایراد:** joystick نقطهٔ ثابتِ وسط دارد (هیچ نمایش حرکت thumb در کد نیست). offsets ثابت و عدم استفاده از safe-area می‌تواند در landscape یا notch مشکل ایجاد کند. متن HUD و کنترل‌ها احتمال هم‌پوشانی دارند.
+**اصلاح:** thumb متحرک، feedback فشردن Jump، safe-area-inset، fallback portrait/landscape و تست چندلمسی و rotation روی iPhone 16 Pro Max و گوشی ضعیف‌تر.
+**قبولی:** دکمه ها حداقل 44px قابل لمس، هیچ هم‌پوشانی، joystick و jump هم‌زمان، rotation یا pointercancel ورودی دائمی ایجاد نکند.
+
+**PARTIAL** · Fixed thumb in R9 CSS. Chrome mobile multi-touch via CDP, cancellation, Jump feedback and 44px controls at 390×844 and 844×390. Physical safe areas, rotation and weaker phone pending.
+
+### QA-17 — دسترسی‌پذیری و کاهش حرکت ناقص
+**وضعیت:** کد؛ `index.html:5`، `src/style.css:19`، `src/main.js:153–155`.
+**ایراد:** zoom با user-scalable=no محدود شده. reduced-motion فقط انیمیشن panel را قطع می‌کند و shake داخل بازی همچنان هست. joystick div بدون accessible name است.
+**اصلاح:** زوم صفحه برای منوها، label کامل، focus واضح و قابل پیمایش، گزینه کاهش shake/افکت، cue ترکیبی شکل/صدا/متن.
+**قبولی:** UI قابل استفاده با کیبورد، focus قابل مشاهده، کاربر reduced-motion بتواند shake را قطع کند؛ accessibility کلی هنوز مستقل تست شود.
+
+**PARTIAL** · Zoom restriction in R9 markup. Viewport supports zoom, focus outlines, labeled stick, reduced shake and motion. Chrome onboarding uses reduced motion and keyboard. Independent accessibility audit and zoom usability pending.
+
+### QA-18 — خطر افت FPS موبایل و مصرف بی‌دلیل منابع
+**وضعیت:** کد؛ `src/main.js:33,155`، `src/world.js:16–36`.
+**ایراد:** در هر فریم آب با ۱۶۸۱ نقطه به‌روز می‌شود؛ در کنار حدود ۱۱۹ mesh گیاه به صورت جداگانه، ۹۷ tile، کاراکتر و debris. Adaptive DPR فقط کاهش می‌یابد، گزینه quality یا recovery/upscale در کد نیست. فریم‌ریت واقعی هنوز اندازه‌گیری نشده.
+**اصلاح:** profile روی M1 و iPhone، object reuse، instancing/batching برای تزئینات، توقف/کاهش render در background، adaptive quality دوطرفه با hysteresis و preset کیفیت.
+**قبولی:** ۳۰FPS پایدار روی iPhone و هدف ۶۰FPS روی M1، ۲۰ دقیقه بدون افت حرارتی شدید، baseline و بعد از اصلاح ثبت شود.
+
+**PARTIAL** · One-way scaling in R9. r10-quality test for slow and stable periods and Low preset. Chrome stress measurements below. Twenty-minute physical thermal run pending.
+
+### QA-19 — دارایی‌ها و وابستگی‌های خارجی نیاز به کنترل دارند
+**وضعیت:** کد؛ `src/style.css:1` و `index.html:9–11`.
+**ایراد:** فونت Google هم در HTML و هم در CSS فراخوانی می‌شود. برای مخاطب ایران، وابستگی خارجی می‌تواند fallback فونت یا بارگذاری غیرضروری ایجاد کند. این اختلال از ایران تست نشده.
+**اصلاح:** فونت مجاز self-host یا system font، حذف import تکراری، loading و کنترل حجم build.
+**قبولی:** بازی با فونت خارجی unavailable و شبکه ۱۰Mbps درست باز شود؛ گزارش حجم JS/CSS/assets و زمان First Playable.
+
+**PASS** · Two external font requests blocked in the initial smoke. System fonts and loading message. Local throttled production smoke launches Solo with zero external requests. Real regional access remains untested.
+
+### QA-20 — QA قبل از انتشار در pipeline قفل نشده
+**وضعیت:** کد؛ `.github/workflows/deploy.yml:28–34`، README:47–70.
+**ایراد:** deploy فقط npm ci و build انجام می‌دهد؛ npm test/typecheck قبل از Pages در workflow دیده نمی‌شود. README اعلام می‌کند هنوز بازبینی dependency و تست موبایل/شبکه لازم است. خود README هم می‌گوید بازی بات ندارد در حالی که Solo سه بات دارد.
+**اصلاح:** در CI، typecheck و tests، Playwright smoke روی build، تست مرورگر با WebGL واقعی یا fallback و بازبینی dependency پیش از انتشار. مستندات مطابق قابلیت‌ها.
+**قبولی:** شکست test یا typecheck deploy را متوقف کند؛ نتیجه تست در Actions ثبت شود؛ ارزیابی dependency مستقل، بدون وعده ارتقای کورکورانه.
+
+**PARTIAL** · Workflow omitted browser acceptance. Existing typecheck, suite and build joined by production smoke and lockfile approval requirement. Local commands passed. Hosted workflow and automated dependency audit pending.
