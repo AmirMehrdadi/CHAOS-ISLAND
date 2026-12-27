@@ -21,6 +21,7 @@ const vite=await createServer({
   define:{'import.meta.env.VITE_SERVER_URL':JSON.stringify(origin.replace('http','ws'))},
   plugins:[{name:'acceptance',enforce:'pre',transform(code,id){
     if(!id.endsWith('/src/main.js'))return;
+    code=code.replace('receive(snapshot)});','window.delaySnapshot?window.delaySnapshot(snapshot,s=>{if(room===boundRoom)receive(s)}):receive(snapshot)});');
     return code+`
       window.qa=()=>({room,state,avatars,renderer,connectionState,watching,tileMeshes,
         scene,ring,Game,receive,audio});
@@ -308,6 +309,13 @@ async function collapseReconnect(){
   const pages=await createGroup(3);
   const [a,b,c]=pages;
   await all([b,c],p=>click(p,'ready'));await click(a,'start');await phase(a,'playing');
+  await all(pages,(p,index)=>p.evaluate(index=>{
+    let seq=0;
+    window.delaySnapshot=(snapshot,deliver)=>{
+      if(++seq%10===0)return;
+      setTimeout(()=>deliver(snapshot),[15,75,125][index]+(seq%3)*9);
+    };
+  },index));
   await a.waitForFunction(()=>qa().state.tiles.some(t=>t.status==='warning'),null,{timeout:30000});
   const tile=await a.evaluate(()=>qa().state.tiles.find(t=>t.status==='warning'));
   await all(pages,async p=>{
@@ -326,7 +334,7 @@ async function collapseReconnect(){
   });
   const session=await b.evaluate(()=>qa().room.sessionId);
   await b.context().setOffline(true);
-  await b.evaluate(()=>channels.at(-1).close(4001));
+  await b.evaluate(()=>qa().room.connection.close(4001));
   await b.waitForSelector('#connectionNotice');
   await a.waitForFunction(t=>qa().state.elapsed>t,tile.deadline+.6);
   await b.waitForFunction(()=>window.collapseObservation.gone);
@@ -340,6 +348,7 @@ async function collapseReconnect(){
   const spread=key=>Math.max(...times.map(t=>t[key]))-Math.min(...times.map(t=>t[key]));
   console.log('collapse',tile.id,{sinkSkew:spread('sink'),goneSkew:spread('gone'),
     durations:times.map(t=>t.gone-t.sink)});
+  assert.ok(spread('sink')<=100&&spread('gone')<=100,'100 ms collapse tolerance');
   for(const time of times){
     assert.ok(time.gone>time.sink);
     assert.equal(time.visible,false);

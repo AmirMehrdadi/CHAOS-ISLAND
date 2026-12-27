@@ -30,6 +30,9 @@ class IslandRoom extends Room {
       this.game.input(id,data);
       if(player.ack>ack)budget.lastSequence=now;
     });
+    this.onMessage('clock',(client,sent)=>{
+      if(Number.isFinite(sent))client.send('clock',{sent,server:performance.now()});
+    });
     this.onMessage('ready',client=>{
       const player=this.game.players.get(client.sessionId);
       if(player && this.game.phase==='lobby') player.ready=!player.ready;
@@ -56,7 +59,7 @@ class IslandRoom extends Room {
         if(summary===lastSummary&&now-lastSent<1000)return;
         lastSummary=summary;
       }else lastSummary='';
-      this.broadcast('snapshot',{...this.game.snapshot(),code:this.code,host});
+      this.broadcast('snapshot',{...this.game.snapshot(),stamp:performance.now(),code:this.code,host});
       lastSent=now;
     },STEP*1000);
     log('room_created',{roomId:this.roomId,code:this.code});

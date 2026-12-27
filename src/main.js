@@ -1,12 +1,13 @@
 import { clipGround } from './presentation.js';
 import { Motion } from './motion.js';
-import { collapse, standings } from './presentation.js';
+import { ArenaClock, collapse, standings } from './presentation.js';
 let motion=new Motion();
 let watching='';
+let clockSync=new ArenaClock();
 let snapshotAt=0,renderTime=0;
 function receive(snapshot){
   if(snapshot.phase==='playing'&&state?.phase==='playing'&&snapshot.elapsed<state.elapsed)return;
-  if(snapshot.phase==='playing'&&state?.phase!=='playing')renderTime=0;
+  if(snapshot.phase==='playing'&&state?.phase!=='playing'){renderTime=0;clockSync.reset()}
   if(snapshot.phase!=='result'||state?.phase!=='result')snapshotAt=performance.now();
   state=snapshot;
   motion.receive(snapshot,room.sessionId,snapshotAt);
@@ -184,8 +185,17 @@ function bindRoom(){
   motion=new Motion();
   camera.lookAt(0,0,0);show('#lobby',false);
   const boundRoom=room;
+  clockSync=new ArenaClock();
+  boundRoom.onMessage('clock',({sent,server})=>{
+    if(room===boundRoom)clockSync.sample(sent,performance.now(),server);
+  });
+  const sync=()=>{if(room===boundRoom)boundRoom.send('clock',performance.now())};
+  sync();
+  const timer=setInterval(sync,2000);
+
   boundRoom.onMessage('snapshot',snapshot=>{if(room!==boundRoom)return;receive(snapshot)});
   boundRoom.onLeave(async code=>{
+    clearInterval(timer);
     if(leaving||room!==boundRoom)return;
     if(code===1000){await returnToMenu();return}
     setConnectionState('reconnecting','Connection lost · attempting to reconnect…');
@@ -357,7 +367,7 @@ function pauseControls(){
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pauseControls()});
 document.addEventListener('freeze',pauseControls);
 let last=performance.now(),slow=0;function loop(now){requestAnimationFrame(loop);const dt=Math.min(.1,(now-last)/1000);last=now;world.update(now/1000);effects.update(dt);const animating=state?.phase==='playing'||state?.phase==='result';
-renderTime=animating?Math.max(renderTime,state.elapsed+(now-snapshotAt)/1000):0;
+renderTime=animating?Math.max(renderTime,state.elapsed+(now-snapshotAt+clockSync.age(snapshotAt,state.stamp))/1000):0;
 const time=renderTime;
 for(const mesh of tileMeshes.values()){
   const tile=mesh.userData.tile;
@@ -376,7 +386,7 @@ for(const mesh of tileMeshes.values()){
   if(pose.supported)mesh.userData.splashed=false;
   else if(!pose.visible&&!mesh.userData.splashed){
     mesh.userData.splashed=true;
-    if(time-tile.deadline<1)effects.burst(tile.x,tile.z,time-tile.deadline-.45);
+    if(clockSync.splash(tile.id,tile.deadline,time))effects.burst(tile.x,tile.z,time-tile.deadline-.45);
   }
 }
 slow=slow*.98+dt*.02;if(slow>.035&&quality>.75){quality=Math.max(.75,quality-.15);renderer.setPixelRatio(quality);slow=0}for(const g of avatars.values()){const p=g.userData.target;if(!p)continue;const pose=state?.phase==='playing'?(p.id===room?.sessionId?motion.preview(controls(),(now-lastSent)/50):motion.remote(p.id,now)):null;

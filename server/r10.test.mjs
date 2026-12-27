@@ -17,3 +17,17 @@ test('QA-02 final island has a predictable sweep recovery window and a reachable
   assert.equal(game.hazard,null);
   assert.equal(game.rotating,true);
 });
+
+test('QA-09 minimum round trip clock survives delayed packets and repeated deadlines',async()=>{
+  const {ArenaClock}=await import('../src/presentation.js');
+  const clock=new ArenaClock();
+  clock.sample(0,100,1050);
+  clock.sample(200,510,1300);
+  assert.equal(clock.age(1950,2750),200);
+  assert.equal(clock.splash('a',4,4.46),true);
+  assert.equal(clock.splash('a',4,4.5),false);
+  assert.equal(clock.splash('b',4,8),false);
+  assert.equal(clock.splash('b',4,4.5),false);
+  clock.reset();
+  assert.equal(clock.splash('a',4,4.5),true);
+});

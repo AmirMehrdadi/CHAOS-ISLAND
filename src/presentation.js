@@ -33,3 +33,24 @@ export function clipGround(material,radius){
     );
   };
 }
+
+// Relate a local monotonic clock to the server's monotonic clock.
+// The shortest recent round trip is least affected by queueing.
+export class ArenaClock {
+  samples=[];
+  events=new Map();
+  reset(){this.events.clear()}
+  sample(sent,received,server){
+    this.samples.push({rtt:received-sent,offset:server-(sent+received)/2});
+    if(this.samples.length>12)this.samples.shift();
+    this.best=this.samples.reduce((a,b)=>a.rtt<b.rtt?a:b);
+  }
+  age(now,stamp){
+    return this.best&&Number.isFinite(stamp)?Math.max(0,now+this.best.offset-stamp):0;
+  }
+  splash(id,deadline,time){
+    if(time<deadline+.45||this.events.get(id)===deadline)return false;
+    this.events.set(id,deadline);
+    return time-deadline<1;
+  }
+}
