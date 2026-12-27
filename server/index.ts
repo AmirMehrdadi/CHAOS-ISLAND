@@ -116,7 +116,7 @@ server.router=createRouter({
   })
 });
 server.define('island',IslandRoom);
-server.listen(port).then(()=>log('listening',{port})).catch(e=>{
+server.listen(port,process.env.ARENA_BIND).then(()=>log('listening',{port})).catch(e=>{
   log('fatal',{error:String(e)});
   process.exit(1);
 });

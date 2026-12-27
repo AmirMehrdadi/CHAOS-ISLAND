@@ -1,3 +1,5 @@
+const formatClock=seconds=>String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
+import { ROUND, arenaAspect, cameraFit } from './round.js';
 import { Quality } from './quality.js';
 import { clipGround } from './presentation.js';
 import { Motion } from './motion.js';
@@ -25,19 +27,21 @@ import { playerFeedback } from './feedback.js';
 import { createAudio } from './audio.js';
 import { createWorld, createCollapseEffects } from './world.js';
 
+const touchInput=matchMedia('(pointer:coarse)');
 const root=document.querySelector('#game');
-root.innerHTML=`<div id="count" class="hidden"></div><div class="hud"><div id="danger" role="alert"></div><div class="top"><div><div class="brand">CHAOS<span> ISLAND</span></div><div class="eyebrow">LAST ONE STANDING</div></div><div class="stats"><span class="pill" id="duel"></span><output class="pill" hidden id="ping"></output><button class="pill sound" id="mute" aria-pressed="false">SOUND ON</button><div class="pill">SURVIVORS <b id="survivors">0</b></div><div class="pill">TIME <b id="clock">02:24</b></div></div></div><div class="bottom"><div><div class="status" id="phase" role="status" aria-atomic="true">FIND YOUR FRIENDS</div><div class="hint">WASD / ARROWS to move · SPACE jump · E shove<br>Jump just after an edge to recover. At 1:35, reach the center.</div></div><select aria-label="Watch survivor" id="watch" style="pointer-events:auto" class="pill hidden"></select><div class="pill" id="roomlabel">PRIVATE ROOM</div><button class="pill sound hidden" id="leave" type="button">LEAVE MATCH</button></div></div>
+let lobbyDirty=true;
+root.innerHTML=`<div id="count" class="hidden"></div><div class="hud"><div id="danger" role="alert"></div><div class="top"><div><div class="brand">CHAOS<span> ISLAND</span></div><div class="eyebrow">LAST ONE STANDING</div></div><div class="stats"><span class="pill" id="duel"></span><output class="pill" hidden id="ping"></output><button class="pill sound" id="mute" aria-pressed="false">SOUND ON</button><div class="pill">SURVIVORS <b id="survivors">0</b></div><div class="pill">TIME <b id="clock">${formatClock(ROUND.centerGone)}</b></div></div></div><div class="bottom"><div><div class="status" id="phase" role="status" aria-atomic="true">FIND YOUR FRIENDS</div><b id="seconds" aria-hidden="true"></b><div class="hint">WASD / ARROWS to move · SPACE jump · E shove<br>Jump just after an edge to recover. At ${formatClock(ROUND.centerGone-ROUND.sudden)}, reach the center.</div></div><select aria-label="Watch survivor" id="watch" style="pointer-events:auto" class="pill hidden"></select><div class="pill" id="roomlabel">PRIVATE ROOM</div><button class="pill sound hidden" id="leave" type="button">LEAVE MATCH</button></div></div>
 <div class="panel" id="lobby">
 <div class="eyebrow">LAST ONE STANDING</div><h1>CHAOS<br><em>ISLAND</em></h1>
 <p>Move inside the ring. Jump the red bar. Leave cracked ground before it sinks.</p>
 <div class="actions">
 <input class="field" id="name" maxlength="16" placeholder="YOUR NAME" aria-label="Player name">
 <label class="eyebrow">Graphics <select id="quality" aria-label="Graphics quality"><option value="auto">Auto</option><option value="low">Low</option><option value="high">High</option></select></label>
-<div id="modes"  class="actions"><button class="btn" id="chooseSolo">PLAY SOLO</button><small>One player against three bots</small><button class="btn secondary" id="friends">PLAY WITH FRIENDS</button></div>
+<div id="modes"  class="actions"><button class="btn" id="chooseSolo">PLAY SOLO</button><small>Solo · Three rival bots</small><button class="btn secondary" id="quick">QUICK PLAY</button><button class="btn secondary" id="friends">PLAY WITH FRIENDS</button></div>
 <div class="actions hidden" id="soloMenu">
 <button type="button" class="btn secondary" id="guide">HOW TO PLAY</button>
 <section id="tips" aria-label="How to play">
-<p id="lesson" aria-live="polite"></p>
+<strong id="demo" aria-hidden="true"></strong><p id="lesson" aria-live="polite"></p>
 <button type="button" class="btn secondary" id="nextTip">NEXT</button>
 <button type="button" class="btn secondary" id="skipTips">SKIP</button>
 </section>
@@ -54,20 +58,22 @@ root.innerHTML=`<div id="count" class="hidden"></div><div class="hud"><div id="d
 const $=s=>document.querySelector(s), show=(s,on)=>$(s).classList.toggle('hidden',!on);
 root.tabIndex=-1;
 root.setAttribute('aria-label','Chaos Island arena');
-const scene=new THREE.Scene();scene.background=new THREE.Color('#a9dcd3');scene.fog=new THREE.Fog('#a9dcd3',35,85);
-const camera=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,150);camera.position.set(0,20,27);camera.lookAt(innerWidth>=950?-8:0,0,0);
+
+const scene=new THREE.Scene();scene.background=new THREE.Color('#a9dcd3');scene.fog=new THREE.Fog('#a9dcd3',75,160);
+const camera=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,600);camera.position.set(0,20,27);camera.lookAt(innerWidth>=950?-8:0,0,0);
 let renderer=null,rendererError=null,graphicsNotice=null;const quality=new Quality(devicePixelRatio);
 $('#quality').onchange=e=>{
   quality.set(e.target.value);
+  lobbyDirty=true;
   renderer?.setPixelRatio(quality.dpr);
 };
 function blockGraphics(message){
   if(!graphicsNotice){graphicsNotice=document.createElement('div');graphicsNotice.setAttribute('role','alert');graphicsNotice.style.cssText='position:fixed;inset:0 0 auto;z-index:1000;padding:16px;background:#351f24;color:#fff;text-align:center;font:600 14px/1.5 system-ui';document.body.append(graphicsNotice);}
   graphicsNotice.textContent=message;
-  for(const selector of ['#chooseSolo','#friends','#solo','#host','#join'])$(selector).disabled=true;
+  for(const selector of ['#chooseSolo','#quick','#friends','#solo','#host','#join'])$(selector).disabled=true;
   $('#error').textContent=message;
 }
-try{renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(quality.dpr);renderer.setSize(innerWidth,innerHeight);renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;root.prepend(renderer.domElement);const canvas=renderer.domElement;
+try{renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(quality.dpr);renderer.setSize(innerWidth,innerHeight,false);renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.85;root.prepend(renderer.domElement);const canvas=renderer.domElement;
   const activeRenderer=renderer;
   canvas.addEventListener('webglcontextlost',event=>{
     event.preventDefault();
@@ -76,11 +82,11 @@ try{renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-perfo
   });
   canvas.addEventListener('webglcontextrestored',()=>{
     renderer=activeRenderer;
-    renderer.setSize(innerWidth,innerHeight);
+    sizeArena();
     graphicsNotice?.remove();
     graphicsNotice=null;
     $('#error').textContent='';
-    for(const id of ['chooseSolo','friends','solo','host','join'])$('#'+id).disabled=false;
+    for(const id of ['chooseSolo','quick','friends','solo','host','join'])$('#'+id).disabled=false;
   });
 }
 catch(error){rendererError=error;blockGraphics('3D graphics are unavailable in this browser. Enable WebGL/WebGL2 or try a supported, up-to-date browser. The match cannot start on this device.');}
@@ -154,6 +160,22 @@ function dressIsland(tiles,zone){
   grove.count=count;
   grove.instanceMatrix.needsUpdate=true;
 }
+const turf=new THREE.InstancedMesh(tileGeo,groundMaterial,160);
+turf.frustumCulled=false;
+scene.add(turf);
+function batchGround(tiles){
+  let count=0;
+  for(const tile of tiles){
+    const mesh=tileMeshes.get(tile.id);
+    // Keep individual transforms for the animated fracture and its children.
+    mesh.layers.set(tile.status==='solid'?1:0);
+    if(tile.status!=='solid')continue;
+    mesh.updateMatrix();
+    turf.setMatrixAt(count++,mesh.matrix);
+  }
+  turf.count=count;
+  turf.instanceMatrix.needsUpdate=true;
+}
 const arcGeometry=new THREE.RingGeometry(.34,2.25,18,1,Math.PI/2-.82,1.64);
 arcGeometry.rotateX(Math.PI/2);
 const arcMaterial=new THREE.MeshBasicMaterial({color:'#ff8628',side:THREE.DoubleSide,transparent:true,opacity:.72,depthWrite:false});
@@ -197,9 +219,48 @@ function avatar(p) {
   arc.visible=false;
   scene.add(arc);
   g.userData.arc=arc;
+  // The head, visor and jacket move as one. Keep the two shoes and scarf animated.
+  const fixed=g.children.filter(part=>part.isMesh&&part!==g.userData.tail&&!feet.includes(part));
+  const body=new THREE.InstancedMesh(bodyGeometry,new THREE.MeshStandardMaterial(),fixed.length);
+  fixed.forEach((part,index)=>{
+    part.updateMatrix();
+    body.setMatrixAt(index,part.matrix);
+    body.setColorAt(index,part.material.color);
+    g.remove(part);
+  });
+  g.add(body);
+  g.userData.body=body;
   g.userData.feet=feet;
-  const canvas=document.createElement('canvas');canvas.width=256;canvas.height=64;const c=canvas.getContext('2d');c.font='bold 26px sans-serif';c.textAlign='center';c.fillStyle='white';c.strokeStyle='#17333a';c.lineWidth=5;c.strokeText(p.name,128,40);c.fillText(p.name,128,40);const texture=new THREE.CanvasTexture(canvas),label=new THREE.Sprite(new THREE.SpriteMaterial({map:texture,transparent:true}));label.scale.set(3,.75,1);label.position.y=2.75;g.add(label);scene.add(g);return g}
+  const canvas=document.createElement('canvas');canvas.width=256;canvas.height=64;const c=canvas.getContext('2d');c.font='bold 26px sans-serif';c.textAlign='center';c.fillStyle='white';c.strokeStyle='#17333a';c.lineWidth=5;const name=p.id===room?.sessionId?'▼ YOU':p.name;
+  c.lineWidth=8;
+  c.fillStyle=p.id===room?.sessionId?'#fff097':'white';
+  c.font='900 33px system-ui';
+  c.strokeText(name,128,44,246);c.fillText(name,128,44,246);const texture=new THREE.CanvasTexture(canvas),label=new THREE.Sprite(new THREE.SpriteMaterial({map:texture,transparent:true,depthTest:false,depthWrite:false}));label.scale.set(3,.75,1);label.position.y=2.75;scene.add(label);
+  label.renderOrder=10;
+  g.userData.label=label;
+  scene.add(g);
+  return g}
 let previousHudPhase='';
+let lastStrike,feedback='',feedbackUntil=0;
+function strikeFeedback(player,elapsed){
+  const action=player.shove;
+  if(lastStrike){
+    const confirm=(message,sound)=>{
+      feedback=message;
+      feedbackUntil=elapsed+.8;
+      audio.play(sound);
+    };
+    if(action.windup&&!lastStrike.windup)confirm('AIM LOCKED','charge');
+    if(action.hits>lastStrike.hits||lastStrike.windup&&!action.windup&&action.cooldown){
+      if(action.hits>lastStrike.hits)confirm('HIT!','strike');
+      else confirm(player.grounded?'MISSED':'CANCELLED','miss');
+    }
+    if(action.dodges>lastStrike.dodges)confirm('DODGED!','dodge');
+    if(action.hit>lastStrike.hit)confirm('PUSHED · STEER','bump');
+  }
+  lastStrike=action;
+  return elapsed<feedbackUntil?feedback:'';
+}
 let room=null,state=null,previousPhase='',wasGone=new Set(),wasWarn=new Set(),shake=0,muted=false,lastHazardKey='';
 const endpoint=import.meta.env.VITE_SERVER_URL || `${location.protocol==='https:'?'wss':'ws'}://${location.hostname}:2567`;
 const client=new Client(endpoint);
@@ -222,13 +283,13 @@ function setConnectionState(next,message=''){
 }
 const audio=createAudio();
 const drawHazards=hazardView(scene);
+
 const pushButton=$('#shove');
 // Use the same tile renderer for the lobby preview and live snapshots.
 state={...new Game().snapshot(),phase:'preview',code:'',host:''};
 room={sessionId:'preview'};
 renderState();
 room=null;
-state=null;
 async function connect(create){
   if(connectionState==='connecting')return;
   if(!renderer){$('#error').textContent='3D graphics are unavailable. Enable WebGL/WebGL2 and reload.';return}
@@ -326,10 +387,10 @@ async function returnToMenu(){
     leaving=true;setConnectionState('leaving');
     try{if(current.sessionId==='solo-player')current.close();else await Promise.race([current.leave(),new Promise(resolve=>setTimeout(resolve,1500))])}catch{}
   }
-  room=null;state=null;previousPhase='';rosterKey='';connectionAttempt++;setConnectionState('idle');
+  room=null;previousPhase='';rosterKey='';connectionAttempt++;setConnectionState('idle');
   for(const key in keys)keys[key]=false;jump=false;joy={x:0,y:0};
   camera.position.set(0,20,27);camera.lookAt(innerWidth>=950?-8:0,0,0);
-  state={...new Game().snapshot(),phase:'preview',code:'',host:''};room={sessionId:'preview'};renderState();room=null;state=null;
+  state={...new Game().snapshot(),phase:'preview',code:'',host:''};room={sessionId:'preview'};renderState();room=null;
   show('#lobby',true);show('#leave',false);show('#waiting',false);show('#result',false);show('#controls',false);menu('modes');
   leaving=false;
 }
@@ -362,11 +423,13 @@ const lessons=[
 let tip=0;
 function displayTip(){
   $('#lesson').textContent=lessons[tip];
+  $('#tips').dataset.step=String(tip);
+  $('#demo').textContent=['↔  MOVE','↗  JUMP','⚠  ESCAPE'][tip];
   $('#nextTip').textContent=tip===2?'DONE':'NEXT';
 }
 function dismissTips(){
   show('#tips',false);
-  $('#difficulty').focus();
+  if(!$('#soloMenu').classList.contains('hidden'))$('#difficulty').focus();
   try{localStorage.setItem('chaosTips','seen')}catch{}
 }
 $('#guide').onclick=()=>{
@@ -388,7 +451,7 @@ $('#friends').onclick=()=>{
   $('#host').focus();
 };
 $('#back').onclick=()=>{if(connectionState==='connecting'){connectionAttempt++;setConnectionState('idle','Connection cancelled.')}menu('modes')};
-if($('#roomcode').value)menu('online');
+if($('#roomcode').value){menu('online');$('#join').focus()}
 $('#roomcode').addEventListener('keydown',event=>{
   if(event.key==='Enter'&&!event.isComposing)$('#join').click();
 });
@@ -407,17 +470,23 @@ function roster(players,host){
   $('#roster').replaceChildren(...players.map(p=>{
     const row=document.createElement('span');
     row.style.borderLeftColor=p.color;
-    const status=!p.connected?'Reconnecting':p.id===host?'Host':p.ready?'Ready':'Waiting';
+    row.style.setProperty('--coat',p.color);
+    const status=!p.connected?'Reconnecting':p.id===host?'Host · Ready':p.ready?'✓ Ready':'Waiting';
+    row.style.setProperty('--coat',p.color);
     row.textContent=p.name+(p.id===room.sessionId?' (you)':'')+' · '+status;
     return row;
   }));
 }
+$('#quick').onclick=()=>$('#solo').click();
 $('#solo').onclick=()=>{if(!renderer){$('#error').textContent='3D graphics are unavailable. Enable WebGL/WebGL2 and reload.';return}dismissTips();camera.lookAt(0,0,0);audio.unlock();show('#lobby',false);rememberMatch();motion=new Motion();room=createSolo($('#name').value.trim().slice(0,16), snapshot=>{receive(snapshot)},$('#difficulty').value);};
-$('#host').onclick=()=>connect(true);$('#join').onclick=()=>connect(false);$('#copyInvite').onclick=async()=>{const url=new URL(location.href);url.searchParams.set('room',state.code);try{await navigator.clipboard.writeText(url.href);$('#inviteFeedback').textContent='Invite link copied';}catch{$('#inviteFeedback').textContent=url.href}};$('#start').onclick=()=>room?.send('start');$('#again').onclick=()=>room?.send('rematch');
+$('#host').onclick=()=>connect(true);$('#join').onclick=()=>connect(false);$('#copyInvite').onclick=async()=>{const url=new URL(location.pathname,location.origin);url.searchParams.set('room',state.code);try{await navigator.clipboard.writeText(url.href);$('#inviteFeedback').textContent='Invite link copied';}catch{$('#inviteFeedback').textContent=url.href}};$('#start').onclick=()=>room?.send('start');$('#again').onclick=()=>room?.send('rematch');
 $('#watch').onchange=e=>{watching=e.target.value};
-function renderState(){if(!state)return;const {players,tiles,phase}=state;show('#waiting',phase==='lobby'||(phase==='countdown'&&(state.countdown>3||players.some(p=>!p.connected))));
+function renderState(){if(!state)return;
+  lobbyDirty=true;
+const {players,tiles,phase}=state;show('#waiting',phase==='lobby'||(phase==='countdown'&&(state.countdown>3||players.some(p=>!p.connected))));
 show('#count',phase==='countdown'&&state.countdown<=3&&players.every(p=>p.connected));
 $('#count').textContent=Math.max(1,Math.ceil(state.countdown));
+$('#result').classList.toggle('solo-winner',phase==='result'&&!!state.winner);
 $('#result').classList.toggle('won',phase==='result'&&state.winner===room.sessionId);
 show('#result',phase==='result');show('#controls',phase==='playing'&&players.some(p=>p.id===room.sessionId&&p.alive));show('#leave',!!room&&room.sessionId!=='preview'&&phase!=='preview');if(previousPhase!==phase)$('#inviteFeedback').textContent='';$('#code').textContent=state.solo?$('#difficulty').value:state.code;$('#roomlabel').textContent=phase==='preview'?'PRIVATE ROOM':state.solo?'SOLO · 3 BOTS':'ROOM '+state.code;const local=players.find(p=>p.id===room.sessionId);
 const canStart=players.length>=2&&players.every(p=>p.connected&&(p.id===state.host||p.ready));
@@ -427,7 +496,7 @@ show('#ready',phase==='lobby'&&state.host!==room.sessionId);
 $('#ready').textContent=local?.ready?'CANCEL READY':'READY';
 $('#again').disabled=false;
 $('#again').textContent=local?.ready?'CANCEL REMATCH':'REMATCH';
-$('#waitingLabel').textContent=state.solo?'SOLO MATCH':'PRIVATE ROOM';$('#shareHint').style.display=state.solo?'none':'';$('#copyInvite').style.display=state.solo?'none':'';$('#waitingStatus').textContent=phase==='countdown'&&players.some(p=>!p.connected)?'Paused · waiting for reconnect':phase==='countdown'?`Starting in ${Math.max(1,Math.ceil(state.countdown))}…`:players.length<2?'Waiting for at least 2 players':state.host===room.sessionId?canStart?'Ready to start':'Waiting for players to ready up':'Waiting for host to start';$('#start').style.display=phase==='lobby'&&state.host===room.sessionId?'':'none';$('#start').disabled=!canStart;$('#survivors').textContent=players.filter(p=>p.alive).length;const left=Math.max(0,144-state.elapsed);$('#clock').textContent=`${String(Math.floor(left/60)).padStart(2,'0')}:${String(Math.floor(left%60)).padStart(2,'0')}`;$('#phase').textContent=phase==='preview'?'FIND YOUR FRIENDS':phase==='playing'?(state.elapsed>=120?'FINAL ISLAND · MOVE AS IT BREAKS':state.elapsed>=95?'SUDDEN DEATH · REACH THE CENTER':'SURVIVE THE COLLAPSE'):phase.toUpperCase();safeRadius.value=state.zone;ring.scale.setScalar(state.zone/11);
+$('#waitingLabel').textContent=state.solo?'SOLO MATCH':'PRIVATE ROOM';$('#shareHint').style.display=state.solo?'none':'';$('#copyInvite').style.display=state.solo?'none':'';$('#waitingStatus').textContent=phase==='countdown'&&players.some(p=>!p.connected)?'Paused · waiting for reconnect':phase==='countdown'?`Starting in ${Math.max(1,Math.ceil(state.countdown))}…`:players.length<2?'Waiting for at least 2 players':state.host===room.sessionId?canStart?'Ready to start':'Waiting for players to ready up':'Waiting for host to start';$('#start').style.display=phase==='lobby'&&state.host===room.sessionId?'':'none';$('#start').disabled=!canStart;$('#survivors').textContent=players.filter(p=>p.alive).length;const left=Math.max(phase==='playing'?1:0,Math.ceil(ROUND.centerGone-state.elapsed));const clockValue=`${String(Math.floor(left/60)).padStart(2,'0')}:${String(Math.floor(left%60)).padStart(2,'0')}`;if($('#clock').textContent!==clockValue)$('#clock').textContent=clockValue;const baseCue=phase==='preview'?'FIND YOUR FRIENDS':phase==='playing'?(state.elapsed>=ROUND.island?'FINAL ISLAND · MOVE AS IT BREAKS':state.elapsed>=ROUND.sudden?'SUDDEN DEATH · REACH THE CENTER':'SURVIVE THE COLLAPSE'):phase.toUpperCase();safeRadius.value=state.zone;ring.scale.setScalar(state.zone/11);
 const survivors=players.filter(p=>p.alive);
 const spectating=phase==='playing'&&local&&!local.alive;
 show('#watch',spectating);
@@ -444,16 +513,18 @@ if(spectating){
 if(phase==='result'){
   $('#standings').replaceChildren(...standings(state.standings??players,state.elapsed).map(row=>{
     const item=document.createElement('li');
+    if(row.name===local?.name&&players.filter(p=>p.name===row.name).length===1)item.classList.add('my-row');
     item.textContent=`#${row.rank} ${row.name} · ${row.time.toFixed(1)}s · ${row.reason}`;
     return item;
   }));
 }
-const overtime=state.elapsed>=95;
+const overtime=state.elapsed>=ROUND.sudden;
+ring.visible=phase!=='preview';
 ring.material.color.set(overtime?'#ff9b55':'#d7fa82');
 const hazardKey=state.hazard?state.hazard.kind+':'+state.hazard.start:'';
 if(hazardKey&&hazardKey!==lastHazardKey&&state.hazard.kind==='quake')audio.play('quake');
 lastHazardKey=hazardKey;
-finalIslandRing.visible=overtime&&state.elapsed<120;
+finalIslandRing.visible=overtime&&state.elapsed<ROUND.island;
 finalIslandRing.material.opacity=.65+.25*Math.sin(state.elapsed*2);
 if(phase==='result'&&state.winner&&state.winner===room.sessionId){
   $('#result').classList.add('champion');
@@ -461,8 +532,9 @@ if(phase==='result'&&state.winner&&state.winner===room.sessionId){
 if(phase==='result'){$('#resultTitle').textContent=state.winner===room.sessionId?'YOU SURVIVED':state.winner?'ELIMINATED':state.resultReason==='abandoned'?'ROOM CLOSED':'DRAW';const winner=(state.standings??players).find(p=>p.id===state.winner);$('#resultText').textContent=winner?`${winner.name} is the last one standing.`:state.resultReason==='arena_exhaustion_draw'?'The last tile sank. Draw.':state.resultReason==='simultaneous_draw'?'The final survivors fell together. Draw.':state.resultReason==='timeout_draw'?'Time is up. Remaining survivors share a draw.':'The match ended after players left.';$('#readyStatus').textContent=state.solo?'':`${players.filter(p=>p.ready).length}/${players.length} ready`;}
 if(state.winner&&phase==='result'&&previousPhase!=='result')audio.play(state.winner===room.sessionId?'victory':'defeat');
 if(phase==='countdown'&&previousPhase!=='countdown'){wasGone.clear();wasWarn.clear()}previousPhase=phase;
-const ids=new Set(players.map(p=>p.id));for(const [id,g] of avatars)if(!ids.has(id)){scene.remove(g);scene.remove(g.userData.arc);if(g.userData.shadow)scene.remove(g.userData.shadow);
+const ids=new Set(players.map(p=>p.id));for(const [id,g] of avatars)if(!ids.has(id)){g.userData.body?.dispose();scene.remove(g);scene.remove(g.userData.arc);scene.remove(g.userData.label);g.userData.label.material.map.dispose();g.userData.label.material.dispose();if(g.userData.shadow)scene.remove(g.userData.shadow);
 g.traverse(part=>{
+
   if(part.isMesh&&part.geometry!==bodyGeometry) part.geometry.dispose();
   part.material?.map?.dispose();
   part.material?.dispose();
@@ -470,7 +542,7 @@ g.traverse(part=>{
 avatars.delete(id)}for(const p of players){let g=avatars.get(p.id);if(!g){g=avatar(p);avatars.set(p.id,g)}const old=g.userData.target;if(p.id===room.sessionId){for(const event of playerFeedback(old,p)){if(event==='jump')audio.play('jump');if(event==='edgeJump'){
   audio.play('edgeJump');
   g.userData.rescue=.32;
-}if(event==='land')audio.play('land');if(event==='bump'){audio.play('bump');shake=Math.max(shake,.14);g.userData.bump=.18}if(event==='eliminated'&&!(phase==='result'&&!state.winner)){audio.play('eliminated');shake=.5}}}g.userData.target=p;g.visible=p.alive||p.y>-8}
+}if(event==='land')audio.play('land');if(event==='bump'){audio.play('bump');shake=Math.max(shake,.14);g.userData.bump=.18}if(event==='eliminated'&&!(phase==='result'&&!state.winner)){audio.play('eliminated');shake=.5}}}g.userData.target=p;g.visible=phase==='result'?p.id===state.winner:p.alive}
 for(const t of tiles){let m=tileMeshes.get(t.id);if(!m){m=new THREE.Mesh(tileGeo,groundMaterial);m.position.set(t.x,-.6,t.z);const crack=new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-.7,.606,-.55),new THREE.Vector3(-.15,.606,-.12),new THREE.Vector3(-.15,.606,-.12),new THREE.Vector3(.05,.606,.22),new THREE.Vector3(.05,.606,.22),new THREE.Vector3(.7,.606,.6),new THREE.Vector3(.05,.606,.22),new THREE.Vector3(.5,.606,-.3)]),new THREE.LineBasicMaterial({color:'#663f2c'}));crack.visible=false;m.add(crack);m.userData.crack=crack;
 const border=new THREE.LineSegments(warningEdge,outline);
 border.visible=false;
@@ -480,8 +552,12 @@ const cliff=new THREE.Mesh(shelf,rock);
 cliff.rotation.y=t.x*.72+t.z*.17;
 cliff.visible=false;
 m.add(cliff);
-m.userData.cliff=cliff;scene.add(m);tileMeshes.set(t.id,m)}m.userData.tile=t;m.userData.crack.visible=t.status==='warning';m.userData.warning=t.status==='warning';m.material=t.status==='warning'?(state.hazard?.kind==='quake'&&state.hazard.targets.includes(t.id)?tileQuake:tileWarn):groundMaterial;if(phase==='playing'&&t.status==='warning'&&!wasWarn.has(t.id)){wasWarn.add(t.id);audio.play('warning')}if(phase==='playing'&&t.status==='gone'&&!wasGone.has(t.id)){wasGone.add(t.id);audio.play('collapse');shake=.3}}
+m.userData.cliff=cliff;scene.add(m);tileMeshes.set(t.id,m)}m.userData.tile=t;m.userData.crack.visible=t.status==='warning';m.userData.warning=t.status==='warning';m.material=t.status==='warning'?(state.hazard?.kind==='quake'&&state.hazard.targets.includes(t.id)?tileQuake:tileWarn):groundMaterial;if(phase==='playing'&&t.status==='warning'&&!wasWarn.has(t.id)){wasWarn.add(t.id);audio.play(state.elapsed>=ROUND.cape&&state.elapsed<ROUND.cape+ROUND.warning?'quake':'warning')}if(phase==='playing'&&t.status==='gone'&&!wasGone.has(t.id)){wasGone.add(t.id);audio.play('collapse');shake=.3}}
 // Update the single vegetation batch only when its occupied squares change.
+if(tiles.some(t=>tileMeshes.get(t.id).userData.batched!==t.status)){
+  batchGround(tiles);
+  for(const t of tiles)tileMeshes.get(t.id).userData.batched=t.status;
+}
 let foliageChanged=false;
 for(const t of tiles){
   const mesh=tileMeshes.get(t.id);
@@ -491,8 +567,12 @@ for(const t of tiles){
     foliageChanged=true;
   }
 }
+world.coastline(tiles,state.zone);
 if(foliageChanged)dressIsland(tiles,state.zone);
 const cue=drawHazards(state,avatars);
+if(phase==='playing'&&state.elapsed>=ROUND.cape&&state.elapsed<ROUND.cape+ROUND.warning){
+  for(const t of tiles)if(t.status==='warning'&&Math.abs(t.deadline-ROUND.cape-ROUND.warning)<.06)tileMeshes.get(t.id).material=tileQuake;
+}
 if(phase==='playing'&&local?.alive){
   const edge=state.zone-Math.hypot(local.x,local.z);
   const warning=tiles.find(t=>t.status==='warning'&&Math.abs(local.x-t.x)<1&&Math.abs(local.z-t.z)<1);
@@ -510,17 +590,26 @@ if(phase==='playing'&&local?.alive){
   const rival=players.find(p=>p.alive&&p.id!==local.id&&p.shove?.windup&&
     Math.hypot(p.x-local.x,p.z-local.z)<2.9&&
     (local.x-p.x)*Math.sin(p.shove.facing)+(local.z-p.z)*Math.cos(p.shove.facing)>0);
-  const hint=rival?'DODGE!':local.shove?.windup?'PUSH!':cooldown>0?label:'E · SHOVE';
+  const response=strikeFeedback(local,state.elapsed);
+  const hint=rival?'DODGE!':local.shove?.windup?'PUSH!':response|| (cooldown>0?label:touchInput.matches?'SHOVE':'E · SHOVE');
   if(duel.textContent!==hint)duel.textContent=hint;
-}else if(duel.textContent)duel.textContent='';
+}else {lastStrike=null;feedbackUntil=0;if(duel.textContent)duel.textContent='';}
 root.classList.toggle('round-live',phase==='playing'||phase==='countdown');
 if(phase!==previousHudPhase){
   previousHudPhase=phase;
   if(phase==='playing')$('#game').focus({preventScroll:true});
+  if(phase==='result')$('#again').focus({preventScroll:true});
 }
 alert.classList.toggle('urgent',phase==='playing'&&!!state.hazard);
-if(cue) $('#phase').textContent=local && !local.alive?
-  (local.reason||'Eliminated')+' · WATCHING '+(players.find(p=>p.id===watching)?.name||'')+' · '+cue:cue;
+const phaseCue=local && !local.alive&&phase==='playing'?
+  (local.reason||'Eliminated')+' · WATCHING '+(players.find(p=>p.id===watching)?.name||'')+' · '+(cue||baseCue):(cue||baseCue);
+const announcement=phaseCue.replace(/ · [0-9]+$| IN [0-9]+$/,'');
+if(alert.dataset.message!==announcement){
+  alert.dataset.message=announcement;
+  alert.textContent=announcement;
+}
+const seconds=$('#seconds');
+if(seconds.textContent!==phaseCue.slice(announcement.length))seconds.textContent=phaseCue.slice(announcement.length);
 
 }
 const systemMotion=matchMedia('(prefers-reduced-motion: reduce)');
@@ -651,14 +740,23 @@ function pauseControls(){
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pauseControls()});
 document.addEventListener('freeze',pauseControls);
 let last=performance.now();
+
 function loop(now){
   requestAnimationFrame(loop);
   if(document.hidden){last=now;return}
-  const dt=Math.min(.1,(now-last)/1000);last=now;world.update(reducedMotion.matches?0:now/1000);effects.update(dt);const animating=state?.phase==='playing'||state?.phase==='result';
+  const dt=Math.min(.1,(now-last)/1000);last=now;
+  if(!state||state.phase==='preview'){
+    if(!renderer||!lobbyDirty)return;
+    lobbyDirty=false;
+    frameLobby();
+  }
+  world.update(reducedMotion.matches?0:now/1000,tileMeshes,state?.zone);effects.update(dt);const animating=state?.phase==='playing'||state?.phase==='result';
 renderTime=animating?Math.max(renderTime,state.elapsed+(now-snapshotAt+clockSync.age(snapshotAt,state.stamp))/1000):0;
 const time=renderTime;
 for(const mesh of tileMeshes.values()){
   const tile=mesh.userData.tile;
+  if(tile.status==='solid'&&mesh.userData.stable)continue;
+  mesh.userData.stable=tile.status==='solid';
   if(tile.status==='gone'&&!mesh.visible&&mesh.userData.splashed)continue;
   const pose=collapse(tile.status,tile.deadline,time,mesh.userData.pose??={});
   mesh.visible=pose.visible;
@@ -683,7 +781,10 @@ for(const mesh of tileMeshes.values()){
   if(pose.supported)mesh.userData.splashed=false;
   else if(!pose.visible&&!mesh.userData.splashed){
     mesh.userData.splashed=true;
-    if(!reducedMotion.matches&&clockSync.splash(tile.id,tile.deadline,time))effects.burst(tile.x,tile.z,time-tile.deadline-.45);
+    if(clockSync.splash(tile.id,tile.deadline,time)){
+      audio.play('splash');
+      if(!reducedMotion.matches)effects.burst(tile.x,tile.z,time-tile.deadline-.45);
+    }
   }
 }
 if(renderer&&quality.sample(dt))renderer.setPixelRatio(quality.dpr);
@@ -702,7 +803,10 @@ if(p.shove&&p.shove.hit!==g.userData.hit){
   }
   g.userData.hit=p.shove.hit;
 }
-if(g.userData.airborne&&p.grounded)g.userData.landing=.15;
+if(g.userData.airborne&&p.grounded){
+  g.userData.landing=.15;
+  if(p.id===room?.sessionId)audio.play('land');
+}
 g.userData.airborne=!p.grounded;
 g.userData.landing=Math.max(0,(g.userData.landing||0)-dt);
 g.rotation.x=reducedMotion.matches?0:p.shove?.windup?-.24:Math.min(.16,Math.hypot(p.input?.x||0,p.input?.z||0)*.15);
@@ -717,7 +821,7 @@ if(!reducedMotion.matches){
 g.position.set(target.x,target.y,target.z);
 const turn=target.angle-g.rotation.y;
 g.rotation.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*Math.min(1,dt*14);
-g.rotation.z=THREE.MathUtils.damp(g.rotation.z,(p.y<-.5?.45:0)+(g.userData.bump>0?-.22:0),6,dt);g.userData.bump=Math.max(0,(g.userData.bump||0)-dt);const moving=Math.hypot(p.input?.x||0,p.input?.z||0)>.1;const bounce=p.grounded&&moving?Math.sin(now*.012)*.045:0;const stride=moving?Math.sin(now*.018)*.16:0;
+g.rotation.z=reducedMotion.matches?0:THREE.MathUtils.damp(g.rotation.z,(p.y<-.5?.45:0)+(g.userData.bump>0?-.22:0),6,dt);g.userData.bump=Math.max(0,(g.userData.bump||0)-dt);const moving=Math.hypot(p.input?.x||0,p.input?.z||0)>.1;const bounce=p.grounded&&moving?Math.sin(now*.012)*.045:0;const stride=moving?Math.sin(now*.018)*.16:0;
 const [left,right]=g.userData.feet;
 g.userData.tail.rotation.x=reducedMotion.matches?0:stride*1.6;
 const guard=p.shove?.guard||0;
@@ -726,34 +830,113 @@ left.position.z=.08+stride;
 right.position.z=.08-stride;
 const stretch=reducedMotion.matches?0:p.grounded?bounce-(g.userData.bump||0)*.45:Math.min(.12,Math.max(0,p.y)*.09);
 const squash=reducedMotion.matches?0:g.userData.landing*.7;
-const readability=camera.aspect<.8?1.16:1;
+const readability=(camera.aspect<.8||camera.aspect>2?1.2:1)*
+  (.72+.28*THREE.MathUtils.smoothstep(state?.zone??11,2,6));
+if(state?.winner===p.id&&state.phase==='result'){
+  // Lift the winner into the clear area beside the standings, even after a fall.
+  g.position.set(camera.aspect>1.3?2.45:0,.35,0);
+}
+if(state?.winner===p.id&&state.phase==='result'&&!reducedMotion.matches){
+  g.position.y+=Math.abs(Math.sin(now*.005))*.75;
+  g.rotation.y=Math.sin(now*.004)*.8;
+}
 g.scale.set(1-stretch+squash,1+stretch-squash,1-stretch+squash).multiplyScalar(readability)}const focus=state?.players.find(p=>p.id===room?.sessionId&&p.alive) || state?.players.find(p=>p.id===watching&&p.alive)||state?.players.find(p=>p.alive);
 if(focus&&watching){
   const followed=avatars.get(focus.id);
   if(followed)followed.scale.multiplyScalar(1.08);
 }
-// Fit the safe circle inside the narrower axis, including its near edge.
 if(state&&state.phase!=='preview'){
-  const halfFov=THREE.MathUtils.degToRad(camera.fov/2);
-  const halfAngle=Math.atan(Math.tan(halfFov)*Math.min(1,camera.aspect));
-  const radius=Math.max(5.3,state.zone+1.25);
-  const distance=radius/Math.sin(halfAngle);
-  const pitch=camera.aspect<.8?1.06:.86;
-  camera.position.set(0,distance*Math.sin(pitch),distance*Math.cos(pitch));
+  const frame=cameraFit(state.zone,camera.aspect,camera.fov);
+  if(state.phase==='result'&&state.winner){
+    const podium=cameraFit(2.2,camera.aspect,camera.fov);
+    camera.position.set(0,podium.y,podium.z);
+  }else camera.position.set(0,frame.y,frame.z);
   camera.lookAt(0,0,0);
 }
-if(shake>0&&!reducedMotion.matches){shake-=dt;camera.position.x+=(Math.random()-.5)*shake}if(renderer)renderer.render(scene,camera)}requestAnimationFrame(loop);
+if(reducedMotion.matches)shake=0;
+if(shake>0&&!reducedMotion.matches){shake-=dt;camera.position.x+=(Math.random()-.5)*shake}if(renderer){
+  placeLabels();
+  renderer.render(scene,camera);
+}}requestAnimationFrame(loop);
 // Keep the full canvas below the measured HUD, including wrapped mobile cues.
+function frameLobby(){
+  const wide=innerWidth>=950;
+  const reach=Math.max(28,27/Math.max(.45,innerWidth/innerHeight));
+  camera.position.set(0,wide?16:reach*.73,wide?24:reach*.72);
+  camera.lookAt(wide?-6.4:0,0,0);
+}
 function sizeArena(){
-  if(!state)camera.lookAt(innerWidth>=950?-8:0,0,0);
-  const pad=$('#controls').offsetHeight;
-  const height=Math.max(1,innerHeight-$('.hud').offsetHeight-(pad?pad+32:0));
-  camera.aspect=innerWidth/height;
+  lobbyDirty=true;
+  if(!renderer)return;
+  const {width,height}=renderer.domElement.getBoundingClientRect();
+  if(!width||!height)return;
+  if(!state||state.phase==='preview')frameLobby();
+  camera.aspect=arenaAspect(width,height);
   camera.updateProjectionMatrix();
-  renderer?.setSize(innerWidth,height);
+  renderer.setSize(width,height,false);
 }
 const arenaObserver=new ResizeObserver(sizeArena);
-arenaObserver.observe($('.hud'));
-arenaObserver.observe($('#controls'));
+if(renderer)arenaObserver.observe(renderer.domElement);
 addEventListener('resize',sizeArena);
 sizeArena();
+
+// Project labels only after the camera settles. Keep names upright and skip
+// a remote label when no lane is free. The local survivor has first choice.
+const bodyRects=Array.from({length:6},()=>({x:0,top:0,bottom:0,radius:0}));
+const labelPoint=new THREE.Vector3();
+const lanes=Array.from({length:6},()=>({x:0,y:0}));
+function placeLabels(){
+  if(!avatars.size)return;
+  camera.updateMatrixWorld();
+  const width=renderer.domElement.clientWidth,height=renderer.domElement.clientHeight;
+  const span=Math.min(width*.23,86);
+  const unit=2*Math.tan(camera.fov*Math.PI/360)/height;
+  let count=0,bodies=0;
+  // Reserve the projected head and torso too, not just the other nameplates.
+  for(const g of avatars.values()){
+    if(!g.visible||!g.userData.target?.alive)continue;
+    const rect=bodyRects[bodies++];
+    labelPoint.copy(g.position);
+    labelPoint.y+=2.38*g.scale.y;
+    labelPoint.project(camera);
+    rect.x=(labelPoint.x+1)*width/2;
+    rect.top=(1-labelPoint.y)*height/2-3;
+    labelPoint.copy(g.position).project(camera);
+    rect.bottom=(1-labelPoint.y)*height/2;
+    rect.radius=Math.max(9,(rect.bottom-rect.top)*.5);
+  }
+  function place(g){
+    const tag=g.userData.label;
+    const player=g.userData.target;
+    tag.visible=false;
+    if(!g.visible||!player?.alive||state?.phase==='result')return;
+    labelPoint.copy(g.position);
+    labelPoint.y+=2.45*g.scale.y;
+    const depth=-labelPoint.applyMatrix4(camera.matrixWorldInverse).z;
+    labelPoint.applyMatrix4(camera.projectionMatrix);
+    const x=Math.max(span/2,Math.min(width-span/2,(labelPoint.x+1)*width/2));
+    labelPoint.x=2*x/width-1;
+    let y=(1-labelPoint.y)*height/2-8;
+    for(let i=0;i<bodies+count;i++){
+      const body=i<bodies;
+      const item=body?bodyRects[i]:lanes[i-bodies];
+      const top=body?item.top:item.y-11;
+      const bottom=body?item.bottom:item.y+11;
+      if(Math.abs(x-item.x)<span/2+(body?item.radius:span/2)&&y+11>top&&y-11<bottom){
+        y=top-11;
+        i=-1;
+      }
+    }
+    if(y<12||count===lanes.length)return;
+    const lane=lanes[count++];
+    lane.x=x;lane.y=y;
+    const scale=span*depth*unit;
+    tag.scale.set(scale,scale*.25,1);
+    labelPoint.y=1-2*y/height;
+    tag.position.copy(labelPoint.unproject(camera));
+    tag.visible=true;
+  }
+  const tracked=avatars.get(watching||room?.sessionId);
+  if(tracked)place(tracked);
+  for(const g of avatars.values())if(g!==tracked)place(g);
+}

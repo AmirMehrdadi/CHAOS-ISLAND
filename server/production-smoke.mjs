@@ -1,3 +1,4 @@
+import { ROUND } from '../src/round.js';
 import {preview} from 'vite';
 import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';
@@ -6,7 +7,7 @@ const app=await preview({preview:{host:'127.0.0.1',port:0}});
 let browser;
 try{
   browser=await chromium.launch({channel:process.env.QA_CHROME||'chrome',args:['--enable-unsafe-swiftshader']});
-  const p=await browser.newPage();
+  const p=await browser.newPage(process.env.R14_CAPTURE?{viewport:{width:1280,height:800},hasTouch:true}:{});
   const errors=[],external=[];
   p.on('pageerror',e=>errors.push(e.message));
   const url=app.resolvedUrls.local[0];
@@ -20,22 +21,29 @@ try{
   await session.send('Network.emulateNetworkConditions',{
     offline:false,latency:50,downloadThroughput:1250000,uploadThroughput:1250000
   });
+  const capture=process.env.R14_CAPTURE;
+  const evidence=capture?await import('./r14-capture.mjs'):null;
+  if(evidence)await evidence.prepare(p);
   await p.goto(url,{waitUntil:'domcontentloaded'});
   await p.waitForSelector('#chooseSolo',{timeout:15000});
   await p.waitForFunction(()=>document.querySelector("canvas")&&!document.querySelector("#chooseSolo").disabled);
   const first=await p.evaluate(()=>performance.now());
+  if(evidence)await evidence.hero(p,capture);
   await p.click('#chooseSolo');
   await p.click('#solo');
   await p.waitForSelector('#count',{timeout:10000});
-  // The round clock starts at 02:24 and only advances during play.
-  await p.waitForFunction(()=>document.querySelector('#count').classList.contains('hidden') &&
-    /^02:2[23]$/.test(document.querySelector('#clock').textContent),null,{timeout:10000});
+  await p.waitForFunction(seconds=>{
+    const [min,sec]=document.querySelector('#clock').textContent.split(':').map(Number);
+    return document.querySelector('#count').classList.contains('hidden') &&
+      min*60+sec<seconds && min*60+sec>=seconds-2;
+  },ROUND.centerGone,{timeout:10000});
   const firstClock=await p.textContent('#clock');
   await p.waitForFunction(previous=>document.querySelector('#clock').textContent<previous,
     firstClock,{timeout:3000});
-  await p.waitForFunction(()=>/LEAVE CRACKS · SINKING IN [1-4]/.test(document.querySelector('#phase').textContent),
+  await p.waitForFunction(()=>/LEAVE CRACKS · SINKING IN [1-4]/.test(document.querySelector('#phase').textContent+document.querySelector('#seconds').textContent),
     null,{timeout:5000});
   console.log({menuMs:first,playMs:await p.evaluate(()=>performance.now()),external,errors});
+  if(evidence)await evidence.follow(p,capture);
   await p.click('#leave');await p.waitForSelector('#friends');
   assert.deepEqual(errors,[]);
   assert.deepEqual(external,[]);

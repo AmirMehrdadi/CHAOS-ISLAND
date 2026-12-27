@@ -176,3 +176,118 @@ button,select,.field{min-height:44px}
 @media(forced-colors:active){#result.champion #resultTitle{color:CanvasText}}
 #game #duel{white-space:nowrap;pointer-events:none}
 #game .mobile-controls .shove{pointer-events:auto}
+
+#game>canvas{min-width:0;flex:1 1 0;width:100%;height:0;align-self:stretch}
+#game .hud{background:#072e39;border-bottom:3px solid #ffc567}
+#game .hud .pill{white-space:nowrap}
+#game #phase{font-weight:850;letter-spacing:.025em;line-height:1.2}
+#game .mobile-controls{bottom:max(8px,env(safe-area-inset-bottom))}
+#game .panel{scroll-padding:8px}
+#game #solo{position:sticky;bottom:0;z-index:2;box-shadow:0 -8px 12px #092832}
+#game #lobby:has(#soloMenu:not(.hidden)) h1{font-size:35px;margin:6px}
+#game #lobby:has(#soloMenu:not(.hidden))>p:not(#error){display:none}
+#game #lobby:has(#soloMenu:not(.hidden)) .actions{gap:6px}
+#tips{border:1px solid #79ddc488;border-radius:14px;padding:8px}
+#demo{display:block;color:#ffda87;letter-spacing:.1em}
+#roster span::before{content:'';display:inline-block;width:14px;height:14px;background:var(--coat);border-radius:50%;margin-right:8px}
+@media (max-height:520px) and (orientation:landscape){
+ #game .hud{grid-template-columns:auto 1fr;padding-block:4px;gap:4px}
+ #game .hud .stats{gap:4px}
+ #game .mobile-controls{height:80px}
+ #game .hud .pill{letter-spacing:0;padding:4px 6px}
+ #game .hud #duel:empty{display:none}
+ #game .hud .bottom{gap:4px}
+ #game .hud #phase{font-size:12px}
+ #game .hud #danger:not(:empty){grid-column:1/-1}
+ #game #lobby:has(#soloMenu:not(.hidden)){width:min(94vw,700px)}
+ #game #lobby:has(#soloMenu:not(.hidden))>.eyebrow,#game #lobby:has(#soloMenu:not(.hidden)) h1{display:none}
+ #game #soloMenu{grid-template-columns:1fr 1fr;align-items:center}
+ #game #tips{grid-row:1/5}
+ #game #soloMenu #solo{grid-column:2}
+}
+@media(pointer:coarse){
+ #game .hud .hint{display:none}
+ .mobile-controls button{touch-action:none}
+}
+@media(prefers-reduced-motion:no-preference){
+ #tips[data-step="1"] #demo{animation:hopGuide 1.8s ease-in-out infinite}
+ @keyframes hopGuide{50%{transform:translateY(-5px)}}
+}
+
+/* Let flex measure the actual playfield. Thumb controls are transparent overlays. */
+#game>canvas{min-height:0;flex:1 1 0;height:0;width:100%;display:block}
+#game .hud{padding-block:calc(6px + env(safe-area-inset-top)) 6px;gap:3px}
+#game .bottom>div:first-child{display:flex;align-items:center;justify-content:center;flex-wrap:wrap}
+#seconds{color:#fff3b1;font-size:14px}
+#game #phase{padding-inline:3px}
+#game #lobby{max-height:calc(100dvh - 26px);padding:clamp(16px,2.4vw,32px)}
+#game #lobby:has(#soloMenu:not(.hidden)) :is(h1,.eyebrow:first-child,#name){display:none}
+#game #soloMenu{gap:6px}
+#game #soloMenu.hidden{display:none!important}
+#game #tips{margin:0;padding:8px}
+#game #solo{position:static}
+#game #lobby .btn{font-size:14px;padding-block:12px}
+#game #demo{padding:5px;font-weight:900;color:#ffdf91}
+#game #duel:empty{display:none}
+@media (max-width:760px),(pointer:coarse){
+ #game .hint,#game #roomlabel,#game #ping{display:none}
+ #game .hud .stats{flex-wrap:nowrap;gap:4px}
+ #game .hud .pill{padding:5px 7px;font-size:11px}
+ #game .top>div:first-child{display:none}
+ #game .top .stats{width:100%;justify-content:space-between}
+ #game .mobile-controls{bottom:max(10px,env(safe-area-inset-bottom))}
+}
+@media (max-height:500px) and (orientation:landscape){
+ #game .hud{display:flex;flex-direction:row;align-items:center;flex-wrap:wrap;gap:5px}
+ #game .hud .top{flex:0 0 auto}
+ #game .hud .bottom{flex:1;min-width:0}
+ #game .hud #danger:not(:empty){width:100%;padding-block:2px}
+ #game .hud .top>div:first-child,#game .hud #roomlabel{display:none}
+ #game .mobile-controls{left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right))}
+ #game .mobile-controls .stick{width:88px;height:88px}
+ #game .mobile-controls .jump{width:62px;height:62px}
+ #game #lobby:has(#soloMenu:not(.hidden)) #name{display:none}
+
+ #game #lobby:has(#soloMenu:not(.hidden)) .actions{gap:4px}
+ #game #soloMenu{grid-template-columns:1fr 1fr}
+ #game #tips{grid-row:1/5}
+ #game #solo{grid-column:2}
+}
+
+/* The lobby owns its own title. The arena uses the strip only while connected. */
+#game:has(#lobby:not(.hidden)) .hud{position:absolute;background:transparent;border:0}
+#game:has(#lobby:not(.hidden)) .hud :is(.bottom,.brand,.stats> :not(#mute)){display:none}
+#game:has(#lobby:not(.hidden)) #mute{position:fixed;right:max(12px,env(safe-area-inset-right));top:max(10px,env(safe-area-inset-top))}
+#game #danger:empty{display:none}
+#game .stats #duel:empty{display:none}
+#game #lobby .btn,#game #jump,#game #shove{min-height:44px}
+#game #result{background:linear-gradient(165deg,#104651,#091d2d);border:2px solid #6caca3}
+#standings li{padding-block:5px;border-bottom:1px solid #ffffff20}
+@media(min-width:950px){
+
+}
+@media(max-height:500px){
+ #game .hud .pill{min-height:0}
+ #game .hud button.pill{min-height:44px}
+ #game #lobby:has(#soloMenu:not(.hidden)) #solo{align-self:center}
+}
+@media(max-width:600px){
+ #game #ping{display:none}
+ #game .hud .top .stats{justify-content:space-between}
+ #game .stats #duel{font-size:11px;padding-inline:3px}
+ #game #lobby:has(#modes:not(.hidden)){background:#072636f5}
+}
+@media(prefers-reduced-motion:reduce){
+ #game *,#game *:before,#game *:after{animation:none!important;transition:none!important}
+}
+
+@media(min-aspect-ratio: 13/10){
+  #game #result.solo-winner{left:28%;width:min(48vw,438px)}
+}
+#game .hud .top .stats> #mute{min-height:44px;display:inline-flex;align-items:center}
+#game .hud .top .stats #duel:empty{display:none}
+#game #phase{color:#fff7c0}
+#game .hud #seconds{white-space:pre}
+#game :focus-visible{outline:3px solid #fff3a2;outline-offset:2px}
+
+#standings .my-row{color:#fbdd83;font-weight:800}

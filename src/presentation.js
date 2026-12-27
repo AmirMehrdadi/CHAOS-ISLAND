@@ -24,13 +24,15 @@ export function clipGround(material,radius,turf=false){
   // their own high contrast paint, and the same radial discard applies to both.
   const coastline=turf?`
     vec2 uvIsland=groundXZ;
-    float grove=sin(uvIsland.x*1.17+sin(uvIsland.y*1.9))+
-                cos(uvIsland.y*1.3+uvIsland.x*.65);
+    float grove=sin(uvIsland.x*.65+sin(uvIsland.y*.79))+
+                cos(uvIsland.y*.84+uvIsland.x*.65);
     float grain=fract(sin(dot(floor(uvIsland*9.),vec2(12.9898,78.233)))*43758.545);
-    float inlet=sin(uvIsland.x*2.7+uvIsland.y)*.19+grove*.27+grain*.14;
-    float shore=smoothstep(-1.6,-.38,length(uvIsland)-safeRadius+inlet);
-    vec3 canopy=mix(vec3(.29,.64,.20),vec3(.69,.94,.32),smoothstep(-1.5,1.8,grove));
+    float inlet=sin(uvIsland.x*2.7+uvIsland.y)*.19+grove*.65+grain*.14;
+    float shore=smoothstep(-1.6,-.12,length(uvIsland)-safeRadius+inlet);
+    vec3 canopy=mix(vec3(.032,.27,.12),vec3(.25,.58,.045),smoothstep(-1.5,1.8,grove));
     vec3 beach=mix(vec3(.94,.65,.26),vec3(1.,.86,.52),grain);
+    float trail=abs(uvIsland.x*.78+sin(uvIsland.y*.65)*1.3-.9+grain*.19);
+    canopy=mix(canopy,vec3(.69,.46,.115),.56*(1.-smoothstep(.17,.61,trail)));
     if(vIslandTop>.5)diffuseColor.rgb=mix(canopy*(.9+.11*grain),beach,shore);
   `:'';
   material.customProgramCacheKey=()=>turf?'tropical-ground':'clipped-support';
@@ -38,7 +40,7 @@ export function clipGround(material,radius,turf=false){
     shader.uniforms.safeRadius=radius;
     shader.vertexShader='varying float vIslandTop; varying vec2 groundXZ;\n'+shader.vertexShader.replace(
       '#include <begin_vertex>',
-      '#include <begin_vertex>\n vIslandTop=normal.y; groundXZ=(modelMatrix*vec4(position,1.0)).xz;'
+      '#include <begin_vertex>\n vIslandTop=normal.y; \n#ifdef USE_INSTANCING\n groundXZ=(modelMatrix*instanceMatrix*vec4(position,1.0)).xz;\n#else\n groundXZ=(modelMatrix*vec4(position,1.0)).xz;\n#endif\n'
     );
     shader.fragmentShader='varying float vIslandTop; varying vec2 groundXZ; uniform float safeRadius;\n'+shader.fragmentShader.replace(
       '#include <color_fragment>',
