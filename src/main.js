@@ -1,3 +1,4 @@
+import { Quality } from './quality.js';
 import { clipGround } from './presentation.js';
 import { Motion } from './motion.js';
 import { ArenaClock, collapse, standings } from './presentation.js';
@@ -31,7 +32,8 @@ root.innerHTML=`<div id="count" class="hidden"></div><div class="hud"><div class
 <p>Stay inside the ring. Jump the red bar and leave cracked tiles before they sink.</p>
 <div class="actions">
 <input class="field" id="name" maxlength="16" placeholder="YOUR NAME" aria-label="Player name">
-<div id="modes" class="actions"><button class="btn" id="chooseSolo">PLAY SOLO</button><button class="btn secondary" id="friends">PLAY WITH FRIENDS</button></div>
+<label class="eyebrow">Graphics <select id="quality" aria-label="Graphics quality"><option value="auto">Auto</option><option value="low">Low</option><option value="high">High</option></select></label>
+<div id="modes"  class="actions"><button class="btn" id="chooseSolo">PLAY SOLO</button><button class="btn secondary" id="friends">PLAY WITH FRIENDS</button></div>
 <div class="actions hidden" id="soloMenu">
 <section id="tips" aria-label="How to play">
 <p id="lesson" aria-live="polite"></p>
@@ -47,18 +49,22 @@ root.innerHTML=`<div id="count" class="hidden"></div><div class="hud"><div class
 <button class="btn secondary" id="join">JOIN ROOM</button><div class="eyebrow">PRIVATE ROOMS · 2–6 PLAYERS</div></div>
 <button class="btn secondary hidden" id="back">BACK</button></div><p id="error" role="alert"></p></div>
 <div class="panel hidden" id="waiting"><div class="eyebrow" id="waitingLabel">PRIVATE ROOM</div><h1 id="code">------</h1><p id="shareHint">Share this code with friends.</p><button class="btn secondary" id="copyInvite">COPY INVITE LINK</button><output id="inviteFeedback"></output><p id="roster"></p><button class="btn hidden" id="ready">READY</button><button class="btn" id="start">START GAME</button><p id="waitingStatus">Waiting for at least 2 players</p></div>
-<div class="panel hidden" id="result"><div class="eyebrow">ROUND COMPLETE</div><h1 id="resultTitle" aria-live="polite"></h1><p id="resultText"></p><ol id="standings" style="list-style:none;padding:0"></ol><button class="btn" id="again">REMATCH</button><p id="readyStatus"></p></div><div class="mobile-controls hidden" id="controls"><div class="stick" id="stick"></div><button class="jump" id="jump" aria-label="Jump">JUMP</button></div>`;
+<div class="panel hidden" id="result"><div class="eyebrow">ROUND COMPLETE</div><h1 id="resultTitle" aria-live="polite"></h1><p id="resultText"></p><ol id="standings" style="list-style:none;padding:0"></ol><button class="btn" id="again">REMATCH</button><p id="readyStatus"></p></div><div class="mobile-controls hidden" id="controls"><div class="stick" id="stick" role="group" aria-label="Movement joystick"></div><button class="jump" id="jump" aria-label="Jump">JUMP</button></div>`;
 const $=s=>document.querySelector(s), show=(s,on)=>$(s).classList.toggle('hidden',!on);
 const scene=new THREE.Scene();scene.background=new THREE.Color('#a9dcd3');scene.fog=new THREE.Fog('#a9dcd3',35,85);
 const camera=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,150);camera.position.set(0,20,27);camera.lookAt(innerWidth>=950?-8:0,0,0);
-let renderer=null,rendererError=null,graphicsNotice=null;let quality=Math.min(devicePixelRatio,1.5);
+let renderer=null,rendererError=null,graphicsNotice=null;const quality=new Quality(devicePixelRatio);
+$('#quality').onchange=e=>{
+  quality.set(e.target.value);
+  renderer?.setPixelRatio(quality.dpr);
+};
 function blockGraphics(message){
   if(!graphicsNotice){graphicsNotice=document.createElement('div');graphicsNotice.setAttribute('role','alert');graphicsNotice.style.cssText='position:fixed;inset:0 0 auto;z-index:1000;padding:16px;background:#351f24;color:#fff;text-align:center;font:600 14px/1.5 system-ui';document.body.append(graphicsNotice);}
   graphicsNotice.textContent=message;
   for(const selector of ['#chooseSolo','#friends','#solo','#host','#join'])$(selector).disabled=true;
   $('#error').textContent=message;
 }
-try{renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(quality);renderer.setSize(innerWidth,innerHeight);renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;root.prepend(renderer.domElement);const canvas=renderer.domElement;
+try{renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(quality.dpr);renderer.setSize(innerWidth,innerHeight);renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;root.prepend(renderer.domElement);const canvas=renderer.domElement;
   const activeRenderer=renderer;
   canvas.addEventListener('webglcontextlost',event=>{
     event.preventDefault();
@@ -461,7 +467,11 @@ function pauseControls(){
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pauseControls()});
 document.addEventListener('freeze',pauseControls);
-let last=performance.now(),slow=0;function loop(now){requestAnimationFrame(loop);const dt=Math.min(.1,(now-last)/1000);last=now;world.update(now/1000);effects.update(dt);const animating=state?.phase==='playing'||state?.phase==='result';
+let last=performance.now();
+function loop(now){
+  requestAnimationFrame(loop);
+  if(document.hidden){last=now;return}
+  const dt=Math.min(.1,(now-last)/1000);last=now;world.update(now/1000);effects.update(dt);const animating=state?.phase==='playing'||state?.phase==='result';
 renderTime=animating?Math.max(renderTime,state.elapsed+(now-snapshotAt+clockSync.age(snapshotAt,state.stamp))/1000):0;
 const time=renderTime;
 for(const mesh of tileMeshes.values()){
@@ -484,7 +494,8 @@ for(const mesh of tileMeshes.values()){
     if(clockSync.splash(tile.id,tile.deadline,time))effects.burst(tile.x,tile.z,time-tile.deadline-.45);
   }
 }
-slow=slow*.98+dt*.02;if(slow>.035&&quality>.75){quality=Math.max(.75,quality-.15);renderer.setPixelRatio(quality);slow=0}for(const g of avatars.values()){const p=g.userData.target;if(!p)continue;const pose=state?.phase==='playing'?(p.id===room?.sessionId?motion.preview(controls(),(now-lastSent)/50):motion.remote(p.id,now)):null;
+if(renderer&&quality.sample(dt))renderer.setPixelRatio(quality.dpr);
+for(const g of avatars.values()){const p=g.userData.target;if(!p)continue;const pose=state?.phase==='playing'?(p.id===room?.sessionId?motion.preview(controls(),(now-lastSent)/50):motion.remote(p.id,now)):null;
 const target=pose||p;
 g.position.set(target.x,target.y,target.z);
 const turn=target.angle-g.rotation.y;

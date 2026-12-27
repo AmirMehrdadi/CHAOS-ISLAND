@@ -36,7 +36,11 @@ export function createWorld(scene) {
   }
   // A low central compass provides a landmark without hiding the collision surface.
   const compass=new THREE.Mesh(new THREE.RingGeometry(.65,.76,32),new THREE.MeshBasicMaterial({color:'#f7e8ad',transparent:true,opacity:.75,side:THREE.DoubleSide}));compass.rotation.x=-Math.PI/2;compass.position.y=.015;scene.add(compass);
-  return { update(time){const positions=waterGeometry.attributes.position;for(let i=0;i<positions.count;i++){const x=base[i*3],y=base[i*3+1];positions.setZ(i,Math.sin(x*.17+time*.8)*.16+Math.cos(y*.14-time*.6)*.12)}positions.needsUpdate=true; if(Math.floor(time*5)!==this.lastNormal){waterGeometry.computeVertexNormals();this.lastNormal=Math.floor(time*5)}rings.forEach((ring,i)=>{const scale=1+((time*.025+i*.33)%1)*.08;ring.scale.setScalar(scale)})} };
+  return { update(time){
+    const frame=Math.floor(time*30);
+    if(frame===this.lastWave)return;
+    this.lastWave=frame;
+    const positions=waterGeometry.attributes.position;for(let i=0;i<positions.count;i++){const x=base[i*3],y=base[i*3+1];positions.setZ(i,Math.sin(x*.17+time*.8)*.16+Math.cos(y*.14-time*.6)*.12)}positions.needsUpdate=true; if(Math.floor(time*5)!==this.lastNormal){waterGeometry.computeVertexNormals();this.lastNormal=Math.floor(time*5)}rings.forEach((ring,i)=>{const scale=1+((time*.025+i*.33)%1)*.08;ring.scale.setScalar(scale)})} };
 }
 
 export function createCollapseEffects(scene) {
@@ -44,17 +48,25 @@ export function createCollapseEffects(scene) {
   const dustGeo=new THREE.SphereGeometry(1,6,4), dustMat=new THREE.MeshBasicMaterial({color:'#f5e1b5',transparent:true,opacity:.42,depthWrite:false});
   const splash=new THREE.MeshBasicMaterial({color:'#d6ffff'});
   const fragments=[];
+  const pool=[];
+  function take(geometry,material){
+    const mesh=pool.pop()??new THREE.Mesh(geometry,material);
+    mesh.geometry=geometry;
+    mesh.material=material;
+    mesh.rotation.set(0,0,0);
+    return mesh;
+  }
   function burst(x,z,age=0) {
     // The water impact uses the same deadline as the sinking mesh.
     if(age<.28){
-      const mesh=new THREE.Mesh(dustGeo,splash);
+      const mesh=take(dustGeo,splash);
       mesh.position.set(x,-1.7+2.2*age,z);
       mesh.scale.set(.55,.45,.55);
       scene.add(mesh);
       fragments.push({mesh,vx:0,vy:2.2,vz:0,life:.28-age});
     }
     if(fragments.length>72)return;
-    for(let i=0;i<5;i++){const mesh=new THREE.Mesh(i<3?debrisGeo:dustGeo,i<3?debrisMat:dustMat);const size=i<3?.25+Math.random()*.25:.28+Math.random()*.28;mesh.scale.setScalar(size);mesh.position.set(x+(Math.random()-.5),-.1,z+(Math.random()-.5));scene.add(mesh);fragments.push({mesh,vx:(Math.random()-.5)*2,vy:1+Math.random()*2,vz:(Math.random()-.5)*2,life:1.2})}
+    for(let i=0;i<5;i++){const mesh=take(i<3?debrisGeo:dustGeo,i<3?debrisMat:dustMat);const size=i<3?.25+Math.random()*.25:.28+Math.random()*.28;mesh.scale.setScalar(size);mesh.position.set(x+(Math.random()-.5),-.1,z+(Math.random()-.5));scene.add(mesh);fragments.push({mesh,vx:(Math.random()-.5)*2,vy:1+Math.random()*2,vz:(Math.random()-.5)*2,life:1.2})}
   }
   function update(dt){for(let i=fragments.length-1;i>=0;i--){const f=fragments[i];f.life-=dt;f.vy-=8*dt;f.mesh.position.x+=f.vx*dt;f.mesh.position.y+=f.vy*dt;f.mesh.position.z+=f.vz*dt;f.mesh.rotation.x+=dt*2;f.mesh.rotation.z+=dt;if(f.life<=0||f.mesh.position.y< -1.9){if(f.mesh.geometry===debrisGeo){
   f.mesh.geometry=dustGeo;
@@ -65,7 +77,9 @@ export function createCollapseEffects(scene) {
   f.vy=2.2;
 }else{
   scene.remove(f.mesh);
-  fragments.splice(i,1);
+  if(pool.length<80)pool.push(f.mesh);
+  fragments[i]=fragments[fragments.length-1];
+  fragments.pop();
 }}}}
   return {burst,update};
 }
