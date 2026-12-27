@@ -1,4 +1,4 @@
-import { ROUND, sweepOffset } from './round.js';
+import { BAR, ROUND, sweepOffset } from './round.js';
 import { clipGround } from './presentation.js';
 import * as THREE from 'three';
 
@@ -9,7 +9,16 @@ export function hazardView(scene) {
     object.visible=false;
     return object;
   }
-  const rotor=mesh(new THREE.BoxGeometry(10,.25,.48),'#ea5038');
+  const rotor=mesh(new THREE.BoxGeometry(BAR.halfLength*2,.25,BAR.halfWidth*2),'#ea5038');
+  // The gold outline tracks the next half-second of the actual sweep.
+  // The actual collision strip remains red. Amber projects both arms ahead.
+  const pathMaterial=new THREE.MeshBasicMaterial({color:'#ffdf44',transparent:true,
+    opacity:.32,side:THREE.DoubleSide,depthWrite:false});
+  const wedge=new THREE.RingGeometry(.05,5,36,1,0,.49);
+  const path=new THREE.Mesh(wedge,pathMaterial);
+  path.rotation.x=-Math.PI/2;
+  const opposite=path.clone();
+  scene.add(path,opposite);
   const raft=mesh(new THREE.BoxGeometry(2.9,.26,1.3),'#ab6938');
   const radius={value:11};
   clipGround(raft.material,radius);
@@ -31,12 +40,24 @@ export function hazardView(scene) {
   return function draw(state,avatars) {
     const {elapsed,zone,hazard,tiles,phase}=state;
     const playing=phase==='playing';
-    rotor.visible=playing && (state.rotating || (elapsed>ROUND.pressure-ROUND.warning && elapsed<=ROUND.pressure));
+    const warm=elapsed>=ROUND.pressure-ROUND.warning&&elapsed<=ROUND.pressure;
+    const restart=hazard&&elapsed>=hazard.start+2&&elapsed<hazard.start+3&&state.nextEvent>elapsed+1;
+    const cycle=(elapsed-ROUND.island)%ROUND.interval;
+    const duel=elapsed>=ROUND.island&&cycle<1.5;
+    rotor.visible=playing&&(state.rotating||warm||restart||duel);
     rotor.material.color.set(state.rotating ? '#ea5038' : '#ffcc66');
     const offset=sweepOffset(elapsed);
     rotor.position.set(-Math.sin(state.sweep)*offset,.17,Math.cos(state.sweep)*offset);
     rotor.rotation.y=-state.sweep;
-    rotor.scale.x=Math.min(5,zone)/5;
+    path.visible=opposite.visible=rotor.visible;
+    path.position.copy(rotor.position);
+    path.position.y=.044;
+    path.rotation.z=state.sweep;
+    opposite.rotation.z=state.sweep+Math.PI;
+    opposite.position.copy(path.position);
+    path.scale.setScalar(Math.min(5,zone)/5);
+    opposite.scale.copy(path.scale);
+    rotor.scale.x=Math.min(BAR.halfLength,zone)/BAR.halfLength;
     radius.value=zone;raft.visible=playing&&!state.finalIslandCollapseStarted;
     raft.position.set(state.bridge,-.13,0);
     const remaining=hazard ? hazard.start-elapsed : 0;
@@ -78,13 +99,15 @@ export function hazardView(scene) {
     if(!hazard&&elapsed<ROUND.firstCrack+ROUND.warning&&state.tiles.some(t=>t.status==='warning'))
       return 'LEAVE CRACKS · SINKING IN '+Math.ceil(ROUND.firstCrack+ROUND.warning-elapsed);
     if(!hazard&&elapsed>=ROUND.cape&&elapsed<ROUND.cape+ROUND.warning&&tiles.some(t=>t.status==='warning'))
-      return 'CAPE BREAKING · GET INLAND IN '+Math.ceil(ROUND.cape+ROUND.warning-elapsed);
+      return 'RIFT · CROSS OR JUMP IN '+Math.ceil(ROUND.cape+ROUND.warning-elapsed);
+    const split=tiles.find(t=>t.status==='warning'&&Math.abs(t.x)===2&&Math.abs(t.z)<=2);
+    if(split&&elapsed<ROUND.sudden)return 'RIFT · JUMP OR CHANGE BANK IN '+Math.ceil(split.deadline-elapsed);
     if(!hazard&&elapsed<ROUND.opening)return 'GET CLEAR · NEXT HAZARD IN '+Math.ceil(ROUND.opening-elapsed);
-    if(rotor.visible && !state.rotating) return 'BAR STARTS IN '+Math.max(1,Math.ceil(ROUND.pressure-elapsed));
+    if(restart)return 'RED BAR RETURNS IN '+Math.max(1,Math.ceil(hazard.start+3-elapsed));
+    if(warm && !state.rotating) return 'BAR STARTS IN '+Math.max(1,Math.ceil(ROUND.pressure-elapsed));
     if(state.finalIslandCollapseStarted){
       if(elapsed>=ROUND.continuous)return 'POWER BAR · JUMP OR DODGE';
       if(elapsed>=ROUND.power)return 'POWER BAR IN '+Math.ceil(ROUND.continuous-elapsed);
-      const cycle=(elapsed-ROUND.island)%ROUND.interval;
       if(cycle<1.5)return 'LEAVE CRACKS · BAR IN '+Math.ceil(1.5-cycle);
       return state.rotating?'JUMP THE RED BAR':'CRACKS SINK · MOVE TO GREEN';
     }

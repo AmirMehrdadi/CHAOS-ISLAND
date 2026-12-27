@@ -211,9 +211,9 @@ export function createCollapseEffects(scene) {
     mesh.rotation.set(0,0,0);
     return mesh;
   }
-  function burst(x,z,age=0) {
+  function burst(x,z,age=0,impact=false) {
     // The water impact uses the same deadline as the sinking mesh.
-    if(age<.28){
+    if(!impact&&age<.28){
       const mesh=take(dustGeo,splash);
       mesh.position.set(x,-1.7+2.2*age,z);
       mesh.scale.set(.55,.45,.55);
@@ -221,7 +221,7 @@ export function createCollapseEffects(scene) {
       fragments.push({mesh,vx:0,vy:2.2,vz:0,life:.28-age});
     }
     if(fragments.length>72)return;
-    for(let i=0;i<5;i++){const mesh=take(i<3?debrisGeo:dustGeo,i<3?debrisMat:dustMat);const size=i<3?.25+Math.random()*.25:.28+Math.random()*.28;mesh.scale.setScalar(size);mesh.position.set(x+(Math.random()-.5),-.1,z+(Math.random()-.5));scene.add(mesh);fragments.push({mesh,vx:(Math.random()-.5)*2,vy:1+Math.random()*2,vz:(Math.random()-.5)*2,life:1.2})}
+    for(let i=0;i<5;i++){const mesh=take(!impact&&i<3?debrisGeo:dustGeo,!impact&&i<3?debrisMat:dustMat);const size=!impact&&i<3?.25+Math.random()*.25:.28+Math.random()*.28;mesh.scale.setScalar(size);mesh.position.set(x+(Math.random()-.5),impact?.12:-.1,z+(Math.random()-.5));scene.add(mesh);fragments.push({mesh,vx:(Math.random()-.5)*2,vy:1+Math.random()*2,vz:(Math.random()-.5)*2,life:impact?.35:1.2})}
   }
   function update(dt){for(let i=fragments.length-1;i>=0;i--){const f=fragments[i];f.life-=dt;f.vy-=8*dt;f.mesh.position.x+=f.vx*dt;f.mesh.position.y+=f.vy*dt;f.mesh.position.z+=f.vz*dt;f.mesh.rotation.x+=dt*2;f.mesh.rotation.z+=dt;if(f.life<=0||f.mesh.position.y< -1.9){if(f.mesh.geometry===debrisGeo){
   f.mesh.geometry=dustGeo;

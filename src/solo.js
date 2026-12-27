@@ -13,6 +13,7 @@ export function createSolo(name, onSnapshot, difficulty = 'Normal') {
     return id;
   });
   game.begin();
+  game.countdown=2;
   const timer = setInterval(() => {
     updateBots(game, bots, difficulty);
     game.tick();
@@ -99,7 +100,7 @@ export function updateBots(game, bots, difficulty = 'Normal') {
     // Stagger decisions, then aim beside a rival in alternating approach windows.
     // The target is only a preference. The escape planner still validates each leg.
     const patrol=Math.floor((game.elapsed+index*.8)/(easy?5:expert?2.8:3.6))+index*2;
-    const radius=danger?0:expert?1.6:skilled?2:easy?4:3;
+    const radius=danger?0:Math.min(game.zone-1.1,[.71,.55,.8][index%3]*game.zone);
     let x=radius*Math.cos(patrol),z=radius*Math.sin(patrol);
     if(!danger&&game.elapsed>ROUND.opening&&game.elapsed<ROUND.island&&!easy&&
        (patrol+index)%(expert?2:skilled?3:4)===0){
@@ -114,6 +115,12 @@ export function updateBots(game, bots, difficulty = 'Normal') {
       }
     }
     const targets=game.tiles.filter(t=>t.status==='solid'&&Math.hypot(t.x-bot.x,t.z-bot.z)<=4.8);
+    // Hold a selected approach between decisions. Different bots contest different banks.
+    if(!danger&&game.elapsed<ROUND.sudden&&Math.hypot(x,z)>=radius-.01){
+      const side=(index%2?1:-1)*(Math.floor(game.elapsed/(easy?12:skilled?7:9))%2?1:-1);
+      x=side*radius*.8;
+      z=Math.sin(patrol)*radius*.72;
+    }
     targets.sort((a,b)=>Math.hypot(a.x-x,a.z-z)-Math.hypot(b.x-x,b.z-z));
     // Distinct approach points on the center tile reduce synchronized camping.
     // Retain the original tile reference for warning invalidation.

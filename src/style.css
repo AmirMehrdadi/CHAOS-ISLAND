@@ -291,3 +291,29 @@ button,select,.field{min-height:44px}
 #game :focus-visible{outline:3px solid #fff3a2;outline-offset:2px}
 
 #standings .my-row{color:#fbdd83;font-weight:800}
+
+#game #retry{pointer-events:auto;font-size:13px;padding:8px 12px;min-height:44px}
+#game #ping.degraded:not([hidden]){display:inline-flex!important;color:#ffdd77;border:1px solid currentColor}
+@media(max-width:850px){
+ #game #ping.degraded:not([hidden]){position:absolute;right:10px;top:calc(100% + 4px);font-size:11px;background:#082334;z-index:4}
+ #game .bottom:has(#retry:not(.hidden)){flex-wrap:wrap;gap:4px}
+ #game #watch{max-width:35vw}
+ #game #retry{font-size:12px;padding:6px}
+}
+#game #standings .my-row{font-weight:900;color:#fff092}
+
+#game #retry:not(.hidden){background:#ffe067;color:#082a37}
+#game:has(#retry:not(.hidden)) #watch{max-width:145px}
+#game .my-row{border-left:4px solid #ffdc72;padding-left:9px}
+@media (max-width:600px){
+ #game:has(#retry:not(.hidden)) .bottom{flex-wrap:wrap}
+ #game:has(#retry:not(.hidden)) .bottom>div:first-child{width:100%}
+}
+
+#game #follow{pointer-events:auto;min-height:44px}
+#game:has(#follow:not(.hidden)) .bottom{flex-wrap:wrap}
+@media(max-width:600px){
+ #game:has(#follow:not(.hidden)) :is(#retry,#follow){font-size:11px;min-height:44px;padding-inline:8px}
+ #game:has(#follow:not(.hidden)) .bottom>div:first-child{width:100%;margin:0}
+ #game:has(#follow:not(.hidden)) #watch{max-width:96px}
+}

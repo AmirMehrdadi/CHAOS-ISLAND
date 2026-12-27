@@ -50,7 +50,9 @@ test('QA-11 planner and contact use the same drifting bar and return to the fina
   const start={x:a.x,z:a.z};
   assert.ok(Math.hypot(a.x,a.z)>1);
   game.tick();
-  assert.ok(Math.hypot(a.x-start.x,a.z-start.z)>.5);
+  assert.ok(a.barFlight&&a.vy>4);
+  const displaced=Math.hypot(a.x-start.x+a.launchX*STEP,a.z-start.z+a.launchZ*STEP);
+  assert.ok(displaced>.5);
   assert.equal(sweepOffset(ROUND.island),0);
   assert.equal(sweepOffset(ROUND.pressure),0);
   const center=game.tiles.find(t=>t.id==='0,0');

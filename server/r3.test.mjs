@@ -1,3 +1,4 @@
+import { ROUND } from '../src/round.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Game} from './game.ts';
@@ -161,7 +162,7 @@ test('QA-12 100 seeds vary schedules with four seconds before first impact',()=>
       game.elapsed=game.nextEvent;
       game.hazards();
       assert.ok(game.hazard.start>=16);
-      assert.equal(game.hazard.start-game.elapsed,4);
+      assert.ok(Math.abs((game.hazard.start-game.elapsed)-4)<1e-9);
       assert.notEqual(game.hazard.kind,events.at(-1));
       events.push(game.hazard.kind);
       game.hazard=null;
@@ -184,7 +185,7 @@ test('QA-13 ties share placement and individual survival times',()=>{
 test('QA-11 same-step physics takes precedence over exhaustion only for actual falls',()=>{
   for(const remaining of [0,1,2]){
     const game=setup();
-    game.elapsed=144;
+    game.elapsed=ROUND.centerGone;
     game.finalIslandCollapseStarted=true;
     game.finalIslandIndex=5;
     game.warn(game.tiles.find(t=>t.id==='0,0'),0,true);
@@ -202,10 +203,10 @@ test('QA-11 future ring, center schedule, sweep and gust affect routes',()=>{
   const game=setup(), p=game.players.get('0');
   const center=game.tiles.find(t=>t.id==='0,0');
   const outer=game.tiles.find(t=>t.id==='2,0');
-  game.elapsed=95.3;
+  game.elapsed=ROUND.sudden+.3;
   assert.ok(game.zone>4);
   assert.equal(leg(game,p,outer,true),null);
-  game.elapsed=143.3;
+  game.elapsed=ROUND.centerGone-.7;
   assert.equal(leg(game,p,center,true),null);
   game.elapsed=26;game.nextEvent=40;
   p.x=p.z=0;

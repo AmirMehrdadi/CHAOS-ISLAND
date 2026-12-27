@@ -33,6 +33,7 @@ export function createAudio() {
     lastPlayed.set(kind, now);
     const sounds = {
       jump: [440, 660, .14, 'sine'], edgeJump: [520, 820, .16, 'sine'],
+      smash:[260,32,.35,'triangle'],whoosh:[88,380,.3,'sine'],
       charge:[165,375,.29,'triangle'],strike:[185,47,.19,'triangle'],
       dodge:[340,720,.15,'sine'],miss:[375,139,.19,'sine'],splash:[580,82,.25,'triangle'],
       land: [190, 90, .12, 'triangle'], bump: [210, 115, .13, 'triangle'],

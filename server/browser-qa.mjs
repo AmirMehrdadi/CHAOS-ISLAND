@@ -106,6 +106,7 @@ async function outages(){
 async function linkMatrix(){
   const pages=await createGroup(2);
   const [a,b]=pages;
+  await a.setViewportSize({width:1024,height:768});
   await click(b,'ready');await click(a,'start');await phase(a,'playing');
   for(const rtt of [30,150,250])for(const loss of [1,3]){
     await a.evaluate(({rtt,loss})=>{
@@ -143,11 +144,23 @@ async function linkMatrix(){
     console.log(rtt,loss,metrics);
     assert.equal(metrics.up,loss);assert.equal(metrics.down,loss);
     assert.ok(await a.isVisible('#ping'));
+    if(rtt===250){
+      await a.waitForFunction(()=>Number.parseInt(document.querySelector('#ping').textContent)>240);
+      for(const [width,height] of [[390,844],[844,390],[720,540]]){
+        await a.setViewportSize({width,height});
+        assert.ok(await a.isVisible('#ping.degraded'));
+      }
+      await a.setViewportSize({width:1024,height:768});
+    }
     assert.ok(metrics.motion<100&&metrics.jump<100);
     assert.equal(await a.evaluate(()=>qa().state.players[0].jumpSeq),await b.evaluate(()=>qa().state.players[0].jumpSeq));
   }
   await b.keyboard.down('s');await all(pages,p=>phase(p,'result'));
   for(const p of pages){
+    assert.equal(await p.locator('#standings .my-row').count(),1);
+    assert.match(await p.innerText('#standings .my-row'),/YOU/);
+    const mine=await p.evaluate(()=>qa().state.players.find(p=>p.id===qa().room.sessionId).name);
+    assert.ok((await p.innerText('#standings .my-row')).includes(mine+' · YOU'));
     assert.equal(await p.evaluate(()=>qa().state.players[1].alive),false);
     assert.equal(await p.evaluate(()=>qa().state.winner),await a.evaluate(()=>qa().room.sessionId));
   }
@@ -159,7 +172,11 @@ async function onboarding(){
   await load(p);
   await p.fill('#name','Amir');await p.keyboard.press('Space');await p.keyboard.type('QA');
   assert.equal(await p.inputValue('#name'),'Amir QA');
-  await p.keyboard.press('Tab');await p.keyboard.press('Space');
+  for(const id of ['quality','lessMotion','chooseSolo']){
+    await p.keyboard.press('Tab');
+    assert.equal(await p.evaluate(()=>document.activeElement.id),id);
+  }
+  await p.keyboard.press('Space');
   await p.waitForSelector('#soloMenu');
   await p.waitForSelector('#tips');
   await click(p,'nextTip');await click(p,'skipTips');
@@ -170,10 +187,21 @@ async function onboarding(){
   await p.focus('#mute');await p.keyboard.press('Space');await wait(150);
   assert.equal(await p.getAttribute('#mute','aria-pressed'),'true');
   assert.equal(await p.evaluate(()=>qa().state.players[0].jumpSeq),0);
-  await p.evaluate(()=>document.activeElement.blur());
+  const startZ=await p.evaluate(()=>qa().state.players[0].z);
+  await p.click('#mute');
+  await p.keyboard.down('w');await wait(250);await p.keyboard.up('w');
+  await p.waitForFunction(z=>qa().state.players[0].z<z-1,startZ);
+  await p.keyboard.press('e');
+  await p.waitForFunction(()=>qa().state.players[0].shove.attempts>=1);
   await p.keyboard.press('Space');await p.waitForFunction(()=>qa().state.players[0].jumpSeq===1);
   assert.ok(await p.evaluate(()=>matchMedia('(prefers-reduced-motion: reduce)').matches));
   await click(p,'leave');await p.waitForSelector('#friends');
+  const depth=await p.evaluate(()=>history.length);
+  for(let i=0;i<4;i++){
+    await click(p,'quick');await phase(p,'countdown');
+    await click(p,'leave');await p.waitForSelector('#friends');
+    assert.equal(await p.evaluate(()=>history.length),depth);
+  }
   await p.close();console.log('onboarding, keyboard and reduced motion passed');
 }
 
@@ -212,7 +240,7 @@ async function createGroup(n){
   if(process.env.QA_ONLY==='background')await players[1].bringToFront();
   await all(players,async(p,i)=>{
     await load(p);
-    await p.fill('#name','Player '+i);
+    await p.fill('#name',n===2?'AMIR':'Player '+i);
     await click(p,'friends');
   });
   const host=players[0];

@@ -134,8 +134,6 @@ function makeHumanLikeController(seed, style) {
       // Jump for an approaching sweep or a threatened/missing tile. The
       // controller does not receive extra points for staying grounded.
       const jump = player.grounded && (sweepThreat || tileThreat || (windThreat && radius > game.zone * 0.65));
-      if (x || z) stats.activeInputTicks++;
-      if (jump||evade) stats.jumpCommands++;
       stats.distanceTravelled += Math.hypot(player.x - lastX, player.z - lastZ);
       lastX = player.x; lastZ = player.z;
       let shove=false,evade=false;
@@ -151,6 +149,8 @@ function makeHumanLikeController(seed, style) {
           }
         }
       }
+      if (x || z) stats.activeInputTicks++;
+      if (jump||evade) stats.jumpCommands++;
       game.input(playerId, { x, z, jump:jump||evade, shove });
     }
   };
@@ -159,11 +159,11 @@ function makeHumanLikeController(seed, style) {
 const difficulties = ['Easy', 'Normal', 'Hard', 'INSANE'];
 const strategies = ['idle', 'cautious', 'roamer', 'aggressive', 'duelist'];
 const seedStart = Number(process.env.SEED_START || 1);
-const seedCount = Number(process.env.SEED_COUNT || 100);
+const seedCount = Number(process.env.SEED_COUNT || (process.env.INPUT_SMOKE?1:100));
 const summaries = [];
 
-for (const difficulty of difficulties) {
-  for (const strategy of strategies) {
+for (const difficulty of process.env.INPUT_SMOKE ? [difficulties[1]] : difficulties) {
+  for (const strategy of process.env.INPUT_SMOKE ? [strategies[1],strategies[4]] : strategies) {
     let lastSurvivorWins = 0;
     let scoreBasedWins = 0;
     let arenaExhaustionDraws = 0;
@@ -176,6 +176,9 @@ for (const difficulty of difficulties) {
     const durations = [];
     const eliminations={},combat={attempts:0,hits:0,dodges:0,humanAttempts:0,humanHits:0,guardTicks:0,cooldownTicks:0};
     let beforeIsland=0,enteredFinal=0;
+    const checkpoints=[30,60,90].map(second=>({second,alive:0,allAlive:0}));
+    const samples={ticks:0,inside:0,barHits:0,shoveFalls:0,barFalls:0};
+    const firstDeath=[],spectatorWait=[];
     const overtime = {};
     const strategyTotals = { activeInputTicks: 0, jumpCommands: 0, distanceTravelled: 0 };
 
@@ -191,8 +194,19 @@ for (const difficulty of difficulties) {
         updateBots(game, bots, difficulty);
         controller?.update(game, 'human');
         game.tick();
+        for(const checkpoint of checkpoints){
+          if(game.elapsed-STEP+1e-8<checkpoint.second&&game.elapsed+1e-8>=checkpoint.second){
+            const alive=bots.filter(id=>game.players.get(id).alive).length;
+            checkpoint.alive+=alive;
+            if(alive===bots.length)checkpoint.allAlive++;
+          }
+        }
         if(game.phase==='playing')for(const p of game.players.values()){
           if(!p.alive)continue;
+          if(p.id!=='human'&&game.elapsed<=90){
+            samples.ticks++;
+            if(Math.hypot(p.x,p.z)<=4)samples.inside++;
+          }
           if(p.shove.guard>0)combat.guardTicks++;
           if(p.shove.cooldown>0)combat.cooldownTicks++;
         }
@@ -200,9 +214,16 @@ for (const difficulty of difficulties) {
 
       if (game.phase !== 'result') throw new Error(`${difficulty}/${strategy} seed ${seed} did not finish`);
       durations.push(game.elapsed);
+      const human=game.players.get('human');
+      if(!human.alive)spectatorWait.push(game.elapsed-human.eliminatedAt);
+      const victims=[...game.players.values()].filter(p=>!p.alive);
+      if(victims.length)firstDeath.push(Math.min(...victims.map(p=>p.eliminatedAt)));
       if(game.elapsed<ROUND.island)beforeIsland++;
       if(game.finalIslandCollapseStarted)enteredFinal++;
       for(const p of game.players.values()){
+        samples.barHits+=p.barSeq??0;
+        if(p.reason==='Shoved off')samples.shoveFalls++;
+        if(p.reason==='Swept off')samples.barFalls++;
         for(const key of ['attempts','hits','dodges'])combat[key]+=p.shove[key];
         if(p.id==='human'){
           combat.humanAttempts+=p.shove.attempts;
@@ -246,6 +267,10 @@ for (const difficulty of difficulties) {
       humanStrategy: strategy,
       seedStart,
       seedEnd: seedStart + seedCount - 1,
+      checkpoints, samples, firstDeath,spectatorWait,
+      before120:durations.filter(t=>t<120).length/seedCount,
+      before100:durations.filter(t=>t<100).length/seedCount,
+      innerShare:samples.inside/Math.max(1,samples.ticks),
       beforeIsland, enteredFinal, beforeIslandShare:beforeIsland/seedCount,
       finalShare:enteredFinal/seedCount, eliminations, combat,
       minimumSeconds:durations[0],maximumSeconds:durations.at(-1),

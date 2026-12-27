@@ -29,6 +29,7 @@ import { createWorld, createCollapseEffects } from './world.js';
 
 const touchInput=matchMedia('(pointer:coarse)');
 const root=document.querySelector('#game');
+let lastSweep=false;
 let lobbyDirty=true;
 root.innerHTML=`<div id="count" class="hidden"></div><div class="hud"><div id="danger" role="alert"></div><div class="top"><div><div class="brand">CHAOS<span> ISLAND</span></div><div class="eyebrow">LAST ONE STANDING</div></div><div class="stats"><span class="pill" id="duel"></span><output class="pill" hidden id="ping"></output><button class="pill sound" id="mute" aria-pressed="false">SOUND ON</button><div class="pill">SURVIVORS <b id="survivors">0</b></div><div class="pill">TIME <b id="clock">${formatClock(ROUND.centerGone)}</b></div></div></div><div class="bottom"><div><div class="status" id="phase" role="status" aria-atomic="true">FIND YOUR FRIENDS</div><b id="seconds" aria-hidden="true"></b><div class="hint">WASD / ARROWS to move · SPACE jump · E shove<br>Jump just after an edge to recover. At ${formatClock(ROUND.centerGone-ROUND.sudden)}, reach the center.</div></div><select aria-label="Watch survivor" id="watch" style="pointer-events:auto" class="pill hidden"></select><div class="pill" id="roomlabel">PRIVATE ROOM</div><button class="pill sound hidden" id="leave" type="button">LEAVE MATCH</button></div></div>
 <div class="panel" id="lobby">
@@ -37,7 +38,7 @@ root.innerHTML=`<div id="count" class="hidden"></div><div class="hud"><div id="d
 <div class="actions">
 <input class="field" id="name" maxlength="16" placeholder="YOUR NAME" aria-label="Player name">
 <label class="eyebrow">Graphics <select id="quality" aria-label="Graphics quality"><option value="auto">Auto</option><option value="low">Low</option><option value="high">High</option></select></label>
-<div id="modes"  class="actions"><button class="btn" id="chooseSolo">PLAY SOLO</button><small>Solo · Three rival bots</small><button class="btn secondary" id="quick">QUICK PLAY</button><button class="btn secondary" id="friends">PLAY WITH FRIENDS</button></div>
+<div id="modes"  class="actions"><button class="btn" id="chooseSolo">PLAY SOLO</button><small>Solo · Three rival bots</small><button class="btn secondary" id="quick">QUICK SOLO</button><button class="btn secondary" id="friends">PLAY WITH FRIENDS</button></div>
 <div class="actions hidden" id="soloMenu">
 <button type="button" class="btn secondary" id="guide">HOW TO PLAY</button>
 <section id="tips" aria-label="How to play">
@@ -92,6 +93,9 @@ try{renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-perfo
 catch(error){rendererError=error;blockGraphics('3D graphics are unavailable in this browser. Enable WebGL/WebGL2 or try a supported, up-to-date browser. The match cannot start on this device.');}
 scene.add(new THREE.HemisphereLight('#d9fff0','#315b50',2.1));const sun=new THREE.DirectionalLight('#fff0c7',3.2);sun.position.set(-12,22,10);scene.add(sun);
 const mat=c=>new THREE.MeshStandardMaterial({color:c,roughness:.8});const grass=mat('#71bd63'),sand=mat('#e6c982'),rock=mat('#526272'),leaf=mat('#236b54'),trunk=mat('#79563a');
+const podium=new THREE.Mesh(new THREE.CylinderGeometry(1.17,1.33,2.4,12),mat('#fcb743'));
+scene.add(podium);
+podium.visible=false;
 const world=createWorld(scene), effects=createCollapseEffects(scene);
 const tileMeshes=new Map(), avatars=new Map();const tileGeo=new THREE.BoxGeometry(2,1.2,2);const tileWarn=mat('#ed8b42'),tileQuake=mat('#d7b85b');
 const safeRadius={value:11};
@@ -252,10 +256,10 @@ function strikeFeedback(player,elapsed){
     };
     if(action.windup&&!lastStrike.windup)confirm('AIM LOCKED','charge');
     if(action.hits>lastStrike.hits||lastStrike.windup&&!action.windup&&action.cooldown){
-      if(action.hits>lastStrike.hits)confirm('HIT!','strike');
+      if(action.hits>lastStrike.hits)confirm('SHOVE HIT','strike');
       else confirm(player.grounded?'MISSED':'CANCELLED','miss');
     }
-    if(action.dodges>lastStrike.dodges)confirm('DODGED!','dodge');
+    if(action.dodges>lastStrike.dodges)confirm('NICE DODGE!','dodge');
     if(action.hit>lastStrike.hit)confirm('PUSHED · STEER','bump');
   }
   lastStrike=action;
@@ -286,6 +290,28 @@ const drawHazards=hazardView(scene);
 
 const pushButton=$('#shove');
 // Use the same tile renderer for the lobby preview and live snapshots.
+const retry=document.createElement('button');
+retry.className='btn hidden';
+retry.id='retry';
+retry.textContent='RETRY SOLO · 2s';
+retry.onclick=()=>{
+  if(!state?.solo||state.phase!=='playing'||state.players.find(p=>p.id===room?.sessionId)?.alive)return;
+  room.close();
+  resetInput();
+  $('#solo').click();
+};
+const follow=document.createElement('button');
+follow.id='follow';
+follow.className='pill sound hidden';
+follow.textContent='KEEP WATCHING';
+let dismissedRetry=false;
+follow.onclick=()=>{
+  dismissedRetry=true;
+  show('#retry',false);
+  show('#follow',false);
+  $('#watch').focus();
+};
+$('#watch').before(retry,follow);
 state={...new Game().snapshot(),phase:'preview',code:'',host:''};
 room={sessionId:'preview'};
 renderState();
@@ -337,7 +363,8 @@ function bindRoom(){
     clockSync.sample(sent,now,server);
     const ping=$('#ping');
     ping.hidden=false;
-    ping.textContent=Math.round(now-sent)+' ms'+(now-sent>250?' · UNSTABLE':'');
+    ping.classList.toggle('degraded',now-sent>240);
+    ping.textContent=Math.round(now-sent)+' ms'+(now-sent>240?' · UNSTABLE':'');
   });
   const sync=()=>{if(room===boundRoom)boundRoom.send('clock',performance.now())};
   sync();
@@ -381,7 +408,14 @@ function rememberMatch(){
 addEventListener('popstate',()=>{if(room&&!leaving)void returnToMenu()});
 async function returnToMenu(){
   if(leaving)return;
-  if(history.state?.islandMatch)history.replaceState(null,'');
+  if(history.state?.islandMatch){
+    leaving=true;
+    await new Promise(resolve=>{
+      addEventListener('popstate',resolve,{once:true});
+      history.back();
+    });
+    leaving=false;
+  }
   const current=room;
   if(current&&current.sessionId!=='preview'){
     leaving=true;setConnectionState('leaving');
@@ -397,7 +431,9 @@ async function returnToMenu(){
 $('#leave').onclick=returnToMenu;
 const inviteCode = new URLSearchParams(location.search).get('room');
 if (inviteCode && /^[A-Z2-9]{6}$/.test(inviteCode.toUpperCase())) $('#roomcode').value = inviteCode.toUpperCase();
-$('#mute').onclick=()=>{muted=!muted;audio.setMuted(muted);$('#mute').textContent=muted?'SOUND OFF':'SOUND ON';$('#mute').setAttribute('aria-pressed',String(muted));};
+$('#mute').onclick=event=>{
+  if(event.detail>0&&state?.phase==='playing')root.focus({preventScroll:true});
+  muted=!muted;audio.setMuted(muted);$('#mute').textContent=muted?'SOUND OFF':'SOUND ON';$('#mute').setAttribute('aria-pressed',String(muted));};
 const levels = {
   Easy:['#76ebc3','Slower reactions and occasional missed jumps.'],
   Normal:['#cdf377','Bots explore and dodge collapsing tiles.'],
@@ -477,15 +513,23 @@ function roster(players,host){
     return row;
   }));
 }
+// These buttons never send a rematch vote to an online room.
 $('#quick').onclick=()=>$('#solo').click();
 $('#solo').onclick=()=>{if(!renderer){$('#error').textContent='3D graphics are unavailable. Enable WebGL/WebGL2 and reload.';return}dismissTips();camera.lookAt(0,0,0);audio.unlock();show('#lobby',false);rememberMatch();motion=new Motion();room=createSolo($('#name').value.trim().slice(0,16), snapshot=>{receive(snapshot)},$('#difficulty').value);};
-$('#host').onclick=()=>connect(true);$('#join').onclick=()=>connect(false);$('#copyInvite').onclick=async()=>{const url=new URL(location.pathname,location.origin);url.searchParams.set('room',state.code);try{await navigator.clipboard.writeText(url.href);$('#inviteFeedback').textContent='Invite link copied';}catch{$('#inviteFeedback').textContent=url.href}};$('#start').onclick=()=>room?.send('start');$('#again').onclick=()=>room?.send('rematch');
+$('#host').onclick=()=>connect(true);$('#join').onclick=()=>connect(false);$('#copyInvite').onclick=async()=>{const url=new URL(location.pathname,location.origin);url.searchParams.set('room',state.code);try{await navigator.clipboard.writeText(url.href);$('#inviteFeedback').textContent='Invite link copied';}catch{$('#inviteFeedback').textContent=url.href}};$('#start').onclick=()=>room?.send('start');$('#again').onclick=()=>{
+  if(state?.solo){
+    room.close();
+    resetInput();
+    $('#solo').click();
+  }else room?.send('rematch');
+};
 $('#watch').onchange=e=>{watching=e.target.value};
 function renderState(){if(!state)return;
   lobbyDirty=true;
 const {players,tiles,phase}=state;show('#waiting',phase==='lobby'||(phase==='countdown'&&(state.countdown>3||players.some(p=>!p.connected))));
 show('#count',phase==='countdown'&&state.countdown<=3&&players.every(p=>p.connected));
 $('#count').textContent=Math.max(1,Math.ceil(state.countdown));
+podium.visible=phase==='result'&&!!state.winner;
 $('#result').classList.toggle('solo-winner',phase==='result'&&!!state.winner);
 $('#result').classList.toggle('won',phase==='result'&&state.winner===room.sessionId);
 show('#result',phase==='result');show('#controls',phase==='playing'&&players.some(p=>p.id===room.sessionId&&p.alive));show('#leave',!!room&&room.sessionId!=='preview'&&phase!=='preview');if(previousPhase!==phase)$('#inviteFeedback').textContent='';$('#code').textContent=state.solo?$('#difficulty').value:state.code;$('#roomlabel').textContent=phase==='preview'?'PRIVATE ROOM':state.solo?'SOLO · 3 BOTS':'ROOM '+state.code;const local=players.find(p=>p.id===room.sessionId);
@@ -495,11 +539,14 @@ show('#roster',phase==='lobby');
 show('#ready',phase==='lobby'&&state.host!==room.sessionId);
 $('#ready').textContent=local?.ready?'CANCEL READY':'READY';
 $('#again').disabled=false;
-$('#again').textContent=local?.ready?'CANCEL REMATCH':'REMATCH';
+$('#again').textContent=state.solo?'RETRY SOLO · 2s':local?.ready?'CANCEL REMATCH':'REMATCH';
 $('#waitingLabel').textContent=state.solo?'SOLO MATCH':'PRIVATE ROOM';$('#shareHint').style.display=state.solo?'none':'';$('#copyInvite').style.display=state.solo?'none':'';$('#waitingStatus').textContent=phase==='countdown'&&players.some(p=>!p.connected)?'Paused · waiting for reconnect':phase==='countdown'?`Starting in ${Math.max(1,Math.ceil(state.countdown))}…`:players.length<2?'Waiting for at least 2 players':state.host===room.sessionId?canStart?'Ready to start':'Waiting for players to ready up':'Waiting for host to start';$('#start').style.display=phase==='lobby'&&state.host===room.sessionId?'':'none';$('#start').disabled=!canStart;$('#survivors').textContent=players.filter(p=>p.alive).length;const left=Math.max(phase==='playing'?1:0,Math.ceil(ROUND.centerGone-state.elapsed));const clockValue=`${String(Math.floor(left/60)).padStart(2,'0')}:${String(Math.floor(left%60)).padStart(2,'0')}`;if($('#clock').textContent!==clockValue)$('#clock').textContent=clockValue;const baseCue=phase==='preview'?'FIND YOUR FRIENDS':phase==='playing'?(state.elapsed>=ROUND.island?'FINAL ISLAND · MOVE AS IT BREAKS':state.elapsed>=ROUND.sudden?'SUDDEN DEATH · REACH THE CENTER':'SURVIVE THE COLLAPSE'):phase.toUpperCase();safeRadius.value=state.zone;ring.scale.setScalar(state.zone/11);
 const survivors=players.filter(p=>p.alive);
 const spectating=phase==='playing'&&local&&!local.alive;
 show('#watch',spectating);
+if(!spectating)dismissedRetry=false;
+show('#retry',spectating&&state.solo&&!dismissedRetry);
+show('#follow',spectating&&state.solo&&!dismissedRetry);
 if(spectating){
   if(!survivors.some(p=>p.id===watching))watching=survivors[0]?.id||'';
   const select=$('#watch');
@@ -513,8 +560,8 @@ if(spectating){
 if(phase==='result'){
   $('#standings').replaceChildren(...standings(state.standings??players,state.elapsed).map(row=>{
     const item=document.createElement('li');
-    if(row.name===local?.name&&players.filter(p=>p.name===row.name).length===1)item.classList.add('my-row');
-    item.textContent=`#${row.rank} ${row.name} · ${row.time.toFixed(1)}s · ${row.reason}`;
+    if(row.id===room.sessionId)item.classList.add('my-row');
+    item.textContent=`#${row.rank} ${row.name}${row.id===room.sessionId?' · YOU':''} · ${row.time.toFixed(1)}s · ${row.reason}`;
     return item;
   }));
 }
@@ -531,7 +578,13 @@ if(phase==='result'&&state.winner&&state.winner===room.sessionId){
 }else if(phase!=='result')$('#result').classList.remove('champion');
 if(phase==='result'){$('#resultTitle').textContent=state.winner===room.sessionId?'YOU SURVIVED':state.winner?'ELIMINATED':state.resultReason==='abandoned'?'ROOM CLOSED':'DRAW';const winner=(state.standings??players).find(p=>p.id===state.winner);$('#resultText').textContent=winner?`${winner.name} is the last one standing.`:state.resultReason==='arena_exhaustion_draw'?'The last tile sank. Draw.':state.resultReason==='simultaneous_draw'?'The final survivors fell together. Draw.':state.resultReason==='timeout_draw'?'Time is up. Remaining survivors share a draw.':'The match ended after players left.';$('#readyStatus').textContent=state.solo?'':`${players.filter(p=>p.ready).length}/${players.length} ready`;}
 if(state.winner&&phase==='result'&&previousPhase!=='result')audio.play(state.winner===room.sessionId?'victory':'defeat');
-if(phase==='countdown'&&previousPhase!=='countdown'){wasGone.clear();wasWarn.clear()}previousPhase=phase;
+if(phase==='countdown'&&previousPhase!=='countdown'){
+  wasGone.clear();wasWarn.clear();
+  for(const g of avatars.values()){
+    g.userData.barSeq=0;
+    g.userData.impact=0;
+  }
+}previousPhase=phase;
 const ids=new Set(players.map(p=>p.id));for(const [id,g] of avatars)if(!ids.has(id)){g.userData.body?.dispose();scene.remove(g);scene.remove(g.userData.arc);scene.remove(g.userData.label);g.userData.label.material.map.dispose();g.userData.label.material.dispose();if(g.userData.shadow)scene.remove(g.userData.shadow);
 g.traverse(part=>{
 
@@ -591,13 +644,13 @@ if(phase==='playing'&&local?.alive){
     Math.hypot(p.x-local.x,p.z-local.z)<2.9&&
     (local.x-p.x)*Math.sin(p.shove.facing)+(local.z-p.z)*Math.cos(p.shove.facing)>0);
   const response=strikeFeedback(local,state.elapsed);
-  const hint=rival?'DODGE!':local.shove?.windup?'PUSH!':response|| (cooldown>0?label:touchInput.matches?'SHOVE':'E · SHOVE');
+  const hint=local.barFlight?'SWEPT!':rival?'DODGE!':local.shove?.windup?'PUSH!':response|| (cooldown>0?label:touchInput.matches?'SHOVE':'E · SHOVE');
   if(duel.textContent!==hint)duel.textContent=hint;
 }else {lastStrike=null;feedbackUntil=0;if(duel.textContent)duel.textContent='';}
 root.classList.toggle('round-live',phase==='playing'||phase==='countdown');
 if(phase!==previousHudPhase){
   previousHudPhase=phase;
-  if(phase==='playing')$('#game').focus({preventScroll:true});
+  if(phase==='playing')root.focus({preventScroll:true});
   if(phase==='result')$('#again').focus({preventScroll:true});
 }
 alert.classList.toggle('urgent',phase==='playing'&&!!state.hazard);
@@ -753,6 +806,9 @@ function loop(now){
   world.update(reducedMotion.matches?0:now/1000,tileMeshes,state?.zone);effects.update(dt);const animating=state?.phase==='playing'||state?.phase==='result';
 renderTime=animating?Math.max(renderTime,state.elapsed+(now-snapshotAt+clockSync.age(snapshotAt,state.stamp))/1000):0;
 const time=renderTime;
+const sweepOn=!!state?.rotating;
+if(sweepOn&&!lastSweep&&state?.phase==='playing')audio.play('whoosh');
+lastSweep=sweepOn;
 for(const mesh of tileMeshes.values()){
   const tile=mesh.userData.tile;
   if(tile.status==='solid'&&mesh.userData.stable)continue;
@@ -796,6 +852,16 @@ if(arc.visible){
   arc.position.set(p.x,.075,p.z);
   arc.rotation.y=p.shove.facing;
 }
+// Only authoritative snapshots trigger the impact. A late join sets a baseline.
+if((p.barSeq??0)!==g.userData.barSeq){
+  if(g.userData.barSeq!==undefined&&p.barSeq>g.userData.barSeq&&state.elapsed-p.barTime<.42){
+    audio.play('smash');
+    g.userData.impact=.38;
+    if(!reducedMotion.matches)effects.burst(p.x,p.z,.32,true);
+  }
+  g.userData.barSeq=p.barSeq??0;
+}
+g.userData.impact=Math.max(0,(g.userData.impact||0)-dt);
 if(p.shove&&p.shove.hit!==g.userData.hit){
   if(g.userData.hit!==undefined&&p.alive){
     g.userData.bump=.22;
@@ -825,6 +891,8 @@ g.rotation.z=reducedMotion.matches?0:THREE.MathUtils.damp(g.rotation.z,(p.y<-.5?
 const [left,right]=g.userData.feet;
 g.userData.tail.rotation.x=reducedMotion.matches?0:stride*1.6;
 const guard=p.shove?.guard||0;
+if(p.barFlight&&!reducedMotion.matches)g.rotation.x+=Math.min(1,Math.max(0,renderTime-p.barTime)/.54)*Math.PI*2;
+g.userData.body.material.emissive.set(g.userData.impact>.21?'#ff8b38':'#000000');
 g.userData.tail.material.color.set(guard>0?'#64edff':'#ffad38');
 left.position.z=.08+stride;
 right.position.z=.08-stride;
@@ -835,9 +903,10 @@ const readability=(camera.aspect<.8||camera.aspect>2?1.2:1)*
 if(state?.winner===p.id&&state.phase==='result'){
   // Lift the winner into the clear area beside the standings, even after a fall.
   g.position.set(camera.aspect>1.3?2.45:0,.35,0);
+  podium.position.set(g.position.x,-.85,0);
 }
 if(state?.winner===p.id&&state.phase==='result'&&!reducedMotion.matches){
-  g.position.y+=Math.abs(Math.sin(now*.005))*.75;
+  g.position.y+=Math.abs(Math.sin(now*.005))*.24;
   g.rotation.y=Math.sin(now*.004)*.8;
 }
 g.scale.set(1-stretch+squash,1+stretch-squash,1-stretch+squash).multiplyScalar(readability)}const focus=state?.players.find(p=>p.id===room?.sessionId&&p.alive) || state?.players.find(p=>p.id===watching&&p.alive)||state?.players.find(p=>p.alive);
@@ -848,8 +917,8 @@ if(focus&&watching){
 if(state&&state.phase!=='preview'){
   const frame=cameraFit(state.zone,camera.aspect,camera.fov);
   if(state.phase==='result'&&state.winner){
-    const podium=cameraFit(2.2,camera.aspect,camera.fov);
-    camera.position.set(0,podium.y,podium.z);
+    const awardFrame=cameraFit(2.2,camera.aspect,camera.fov);
+    camera.position.set(0,awardFrame.y,awardFrame.z);
   }else camera.position.set(0,frame.y,frame.z);
   camera.lookAt(0,0,0);
 }

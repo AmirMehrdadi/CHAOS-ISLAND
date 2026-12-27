@@ -1,3 +1,4 @@
+import {join as joinPath} from 'node:path';
 import { ROUND } from '../src/round.js';
 import {preview} from 'vite';
 import {createRequire} from 'node:module';
@@ -7,9 +8,12 @@ const app=await preview({preview:{host:'127.0.0.1',port:0}});
 let browser;
 try{
   browser=await chromium.launch({channel:process.env.QA_CHROME||'chrome',args:['--enable-unsafe-swiftshader']});
-  const p=await browser.newPage(process.env.R14_CAPTURE?{viewport:{width:1280,height:800},hasTouch:true}:{});
+  const p=await browser.newPage((process.env.R14_CAPTURE||process.env.R15_CAPTURE)?{viewport:{width:1280,height:800},hasTouch:true}:{});
   const errors=[],external=[];
-  p.on('pageerror',e=>errors.push(e.message));
+  p.on('pageerror',e=>{
+    errors.push(e.message);
+    console.error(e.message);
+  });
   const url=app.resolvedUrls.local[0];
   await p.route('**/*',route=>{
     if(new URL(route.request().url()).origin===new URL(url).origin)return route.continue();
@@ -28,6 +32,11 @@ try{
   await p.waitForSelector('#chooseSolo',{timeout:15000});
   await p.waitForFunction(()=>document.querySelector("canvas")&&!document.querySelector("#chooseSolo").disabled);
   const first=await p.evaluate(()=>performance.now());
+  if(process.env.R15_CAPTURE){
+    const {mkdir}=await import('node:fs/promises');
+    await mkdir(process.env.R15_CAPTURE,{recursive:true});
+    await p.screenshot({path:joinPath(process.env.R15_CAPTURE,'intro.png')});
+  }
   if(evidence)await evidence.hero(p,capture);
   await p.click('#chooseSolo');
   await p.click('#solo');
@@ -44,6 +53,10 @@ try{
     null,{timeout:5000});
   console.log({menuMs:first,playMs:await p.evaluate(()=>performance.now()),external,errors});
   if(evidence)await evidence.follow(p,capture);
+  if(process.env.R15_CAPTURE){
+    const {follow}=await import('./r15-browser.mjs');
+    await follow(browser,p,url,process.env.R15_CAPTURE);
+  }
   await p.click('#leave');await p.waitForSelector('#friends');
   assert.deepEqual(errors,[]);
   assert.deepEqual(external,[]);

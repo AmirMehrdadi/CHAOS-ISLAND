@@ -14,7 +14,7 @@ export function standings(players,elapsed){
   return players.map(p=>{
     const time=p.alive?elapsed:p.eliminatedAt;
     const rank=1+players.filter(other=>!p.alive&&(other.alive||other.eliminatedAt>time)).length;
-    return {name:p.name,rank,time,reason:p.alive?'Survived':p.reason||'Eliminated'};
+    return {id:p.id,name:p.name,rank,time,reason:p.alive?'Survived':p.reason||'Eliminated'};
   }).sort((a,b)=>a.rank-b.rank);
 }
 

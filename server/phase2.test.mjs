@@ -1,3 +1,4 @@
+import { ROUND } from '../src/round.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Game, JUMP_HORIZONTAL_REACH } from './game.ts';
@@ -16,13 +17,13 @@ function playingGame(random=()=>0) {
 
 test('QA-06: exhausting the final center tile forces same-step elimination, never a score winner',()=>{
   const game=playingGame();
-  game.elapsed=144;
+  game.elapsed=ROUND.centerGone;
   game.zone=2.2;
   game.finalIslandCollapseStarted=true;
   game.finalIslandIndex=5;
   const center=game.tiles.find(tile=>tile.id==='0,0');
   center.status='warning';
-  center.deadline=144;
+  center.deadline=ROUND.centerGone;
   for(const player of game.players.values()){
     player.x=0;player.z=0;player.y=0;player.vy=0;player.grounded=true;
   }
