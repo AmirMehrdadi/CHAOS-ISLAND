@@ -73,7 +73,11 @@ export function hazardView(scene) {
     }
     if(!playing) return '';
     if(rotor.visible && !state.rotating) return 'BAR STARTS IN '+Math.max(1,Math.ceil(24-elapsed));
-    if(!hazard&&state.finalIslandCollapseStarted)return 'FINAL ISLAND · LEAVE CRACKED TILES';
+    if(state.finalIslandCollapseStarted){
+      const cycle=(elapsed-180)%5;
+      if(cycle<1.5)return 'LEAVE CRACKS · BAR IN '+Math.ceil(1.5-cycle);
+      return state.rotating?'JUMP THE RED BAR':'CRACKS SINK · MOVE TO GREEN';
+    }
     if(!hazard&&elapsed>=150)return 'SUDDEN DEATH · REACH THE CENTER';
     if(!hazard) return rotor.visible?'JUMP THE RED BAR':'SURVIVE THE COLLAPSE';
     const cue=hazard.kind==='wind' ? (hazard.direction>0?'WIND →':'← WIND') :

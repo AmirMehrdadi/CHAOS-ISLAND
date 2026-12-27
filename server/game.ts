@@ -59,11 +59,11 @@ export class Game {
       p.ack=v.seq;
     }
     let x=Math.max(-1,Math.min(1,v.x)), z=Math.max(-1,Math.min(1,v.z)); const n=Math.hypot(x,z); if(n>1){x/=n;z/=n} p.input={x,z,jump:p.input.jump||v.jump};if(v.jump)p.jumpBuffer=Math.max(p.jumpBuffer,.12); }
-  get rotating(){return this.elapsed>24 && !this.hazard && this.nextEvent-this.elapsed>1}
+  get rotating(){return sweepActive(this.elapsed,this.hazard,this.nextEvent)}
   hazards() {
     this.sweep=this.elapsed*(.65+this.elapsed/450);
     this.bridge=3*Math.sin(this.elapsed*.65);
-    if(this.elapsed>=this.nextEvent && this.elapsed<234){
+    if(this.elapsed>=this.nextEvent && this.elapsed<173){
       if(this.nextEvent===12){
         const offset=Math.floor(this.random()*1000003)%4;
         this.order=['wave','rocks','wind','quake'];
@@ -230,6 +230,7 @@ function safe(game:Game,tile:Tile,time:number) {
 }
 
 export function sweepActive(time:number,hazard:Game['hazard'],nextEvent:number){
+  if(time>=180)return (time-180)%5>=1.5 && (time-180)%5<3.5;
   return time>24 && (!hazard||time>=hazard.start+3) && time<nextEvent-1;
 }
 

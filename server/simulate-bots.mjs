@@ -160,6 +160,7 @@ for (const difficulty of difficulties) {
     let abandoned=0;
     let otherResults = 0;
     const durations = [];
+    const overtime = {};
     const strategyTotals = { activeInputTicks: 0, jumpCommands: 0, distanceTravelled: 0 };
 
     for (let seed = seedStart; seed < seedStart + seedCount; seed++) {
@@ -178,6 +179,7 @@ for (const difficulty of difficulties) {
 
       if (game.phase !== 'result') throw new Error(`${difficulty}/${strategy} seed ${seed} did not finish`);
       durations.push(game.elapsed);
+      if(game.suddenDeath) overtime[game.resultReason]=(overtime[game.resultReason]??0)+1;
       if (game.resultReason === 'last_survivor') {
         lastSurvivorWins++;
         if (game.winner === 'human') humanLastSurvivorWins++;
@@ -203,13 +205,14 @@ for (const difficulty of difficulties) {
     if (scoreBasedWins !== 0) throw new Error(`${difficulty}/${strategy}: score-based wins must remain disabled`);
     if (strategy !== 'idle' && strategyTotals.activeInputTicks === 0) throw new Error(`${difficulty}/${strategy}: active controller produced no movement`);
 
+    const unsorted=durations.slice();
     durations.sort((a, b) => a - b);
     summaries.push({
       difficulty,
       humanStrategy: strategy,
       seedStart,
       seedEnd: seedStart + seedCount - 1,
-      rounds: seedCount,
+      rounds: seedCount, overtime, durationsBySeed: [...unsorted],
       lastSurvivorWins,
       humanLastSurvivorWins,
       botLastSurvivorWins,
