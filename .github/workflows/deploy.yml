@@ -41,6 +41,17 @@ jobs:
         run: |
           node -e "const url = new URL(process.env.VITE_SERVER_URL); if (url.protocol !== 'wss:' || url.pathname !== '/' || url.search || url.hash || url.username || url.password) throw Error('Set VITE_SERVER_URL to the public WSS origin')"
           npm run build
+      - name: Local production browser smoke
+        run: |
+          npm install --prefix "$RUNNER_TEMP/qa" --ignore-scripts --no-fund --no-audit playwright@1.65.2
+          PLAYWRIGHT_PATH="$RUNNER_TEMP/qa/node_modules/playwright" node server/production-smoke.mjs
+      - name: Require independent dependency audit approval for this lockfile
+        if: github.event_name != 'pull_request'
+        env:
+          APPROVED_LOCK: ${{ vars.REVIEWED_DEPENDENCY_LOCK_SHA256 }}
+        run: |
+          test -n "$APPROVED_LOCK"
+          test "$(sha256sum package-lock.json | cut -d ' ' -f1)" = "$APPROVED_LOCK"
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:

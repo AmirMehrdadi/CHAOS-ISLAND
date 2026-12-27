@@ -41,13 +41,13 @@ docker run --rm -p 2567:2567 -e PORT=2567 chaos-island-server
 
 Configure the platform's public HTTP proxy to forward both normal HTTP requests and WebSocket upgrades to the container's `PORT`. The root HTTP endpoint is a basic health check. TLS must be terminated by the hosting platform or reverse proxy. Keep one instance unless shared Colyseus infrastructure and room-code allocation are added.
 
-For GitHub Pages, set the repository Actions variable `VITE_SERVER_URL` to the server's public `wss://` origin, enable Pages with **GitHub Actions** as the source, then push to `main` or run the Deploy CHAOS ISLAND workflow. The existing Vite base path is `/CHAOS-ISLAND/`; change it if deploying at a different path. The workflow builds the static site and deploys `dist`. For another static host, run `VITE_SERVER_URL=wss://game.example.com npm ci` followed by `VITE_SERVER_URL=wss://game.example.com npm run build`, and serve `dist` at the configured base path. HTTPS pages require WSS, not WS.
+For GitHub Pages, set the repository Actions variable `VITE_SERVER_URL` to the server's public `wss://` origin, enable Pages with **GitHub Actions** as the source, then push to `main` or run the Deploy CHAOS ISLAND workflow. The existing Vite base path is `/`; change it if deploying at a different path. The workflow builds the static site and deploys `dist`. For another static host, run `VITE_SERVER_URL=wss://game.example.com npm ci` followed by `VITE_SERVER_URL=wss://game.example.com npm run build`, and serve `dist` at the configured base path. HTTPS pages require WSS, not WS.
 
 Neither the server nor the Pages site is deployed by these instructions. Verify the public endpoint, cross-origin room lookup, WebSocket upgrade, two-device play, reconnection, and the six-player match on the actual host before release.
 
 ## Phase 2 QA
 
-The targeted Phase 2 checks for final-tile elimination, reachable escapes, edge recovery, input response, player contact, hazard variety and feedback are documented in [docs/phase2-qa.md](docs/phase2-qa.md). QA-01/03/05 remain blocked pending real browser verification.
+The targeted Phase 2 checks for final-tile elimination, reachable escapes, edge recovery, input response, player contact, hazard variety and feedback are documented in [docs/phase2-qa.md](docs/phase2-qa.md). Local Chrome evidence and outstanding acceptance requirements are tracked in [the quality program](docs/full-quality-program.md).
 
 ## Checks
 
@@ -55,13 +55,14 @@ The targeted Phase 2 checks for final-tile elimination, reachable escapes, edge 
 npm run typecheck
 npm test
 npm run build
+node server/production-smoke.mjs
 ```
 
 Current limitations: the simulation is a fixed-step approximation without latency compensation or persistence; room codes are private invitations, not passwords. Players can deliberately share codes. The renderer uses simplified terrain and no asset streaming. Network and mobile performance should be tested on target devices and networks.
 
 The multiplayer test starts a local server and opens real WebSocket connections, so it requires permission to listen on a loopback port. It covers room capacity, start, reconnection, an elimination, winner selection and a rematch.
 
-Seeded QA simulations run 100 rounds for each difficulty and each of four human strategies (idle, cautious, roamer and aggressive) against the original three bots. Run `npm run qa:simulate` to print last-survivor wins, score-based wins, true simultaneous draws, timeouts and controller activity separately. At 2:30, sudden death is announced and the safe zone contracts toward a reachable five-tile final island at the center. At 3:00, its four outer tiles warn and collapse one at a time, followed by the center tile; each warning gives players four seconds to move or jump. The rotating sweep continues. A last survivor wins, eliminations in the same simulation step remain a true draw, and the 4:00 timeout is also a draw. No grounded-time or other survival-score tiebreak is used.
+Seeded QA simulations run 100 rounds for each difficulty and each of four human strategies (idle, cautious, roamer and aggressive) against three movement-constrained bots. Run `npm run qa:simulate` to print last-survivor wins, score-based wins, true simultaneous draws, timeouts and controller activity separately. At 2:30, sudden death is announced and the safe zone contracts toward a reachable five-tile final island at the center. At 3:00, its four outer tiles warn and collapse one at a time, followed by the center tile; each warning gives players four seconds to move or jump. Final sweeps have a countdown and recovery windows. At 3:15 the power bar is announced. From 3:16.5 jump or dodge it to avoid a stronger shove. A last survivor wins, eliminations in the same simulation step remain a true draw, and the 4:00 timeout is also a draw. No grounded-time or other survival-score tiebreak is used.
 
 ## Production dependency review
 
@@ -74,3 +75,16 @@ Supply PORT in the server process environment. Vite reads .env files separately.
 ## Beta launch
 
 Deploy render.yaml as a Render Blueprint from main. The free instance sleeps when idle. For continuous availability use an existing always-on Docker host. Keep one replica. Open the assigned HTTPS origin and check for the island server response. Set the Pages Actions variable VITE_SERVER_URL to the same origin with wss:// and run the Pages workflow. Verify the public beta by copying a room invitation into a second browser, joining, selecting Ready and starting from the host. Check both results and vote for a rematch.
+
+### Local release checks
+
+The production smoke uses Chrome and Playwright installed separately. Set
+`PLAYWRIGHT_PATH` to the absolute Playwright module directory. The test serves
+dist locally at 10 Mbps, blocks external requests and enters and exits Solo.
+The build job requires typecheck, all Node cases, the production build and this
+browser check before artifact upload. Release events also require independent
+dependency review of the exact lockfile through the repository variable
+`REVIEWED_DEPENDENCY_LOCK_SHA256`. Missing or mismatched approval fails closed.
+This check verifies the recorded approval. Dependency analysis and periodic
+renewal of that approval require a separate reviewer. Run the existing
+`npm run qa:simulate` for the full seed matrix.
