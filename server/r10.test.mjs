@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {Game,escapePlan} from './game.ts';
+import {Game,escapePlan,STEP} from './game.ts';
 
 test('QA-02 final island has a predictable sweep recovery window and a reachable refuge',()=>{
   const game=new Game(()=>0);
@@ -50,10 +50,14 @@ test('QA-11 future collapsing bridge cannot support a planned walking leg',async
   const g=new Game();
   g.elapsed=119.9;
   g.zone=2.21;
-  g.bridge=0;
+  g.bridge=3*Math.sin(g.elapsed*.65);
   g.tiles=g.tiles.filter(t=>t.id==='1,0');
   const a=g.add('runner','Runner');
-  a.x=0;a.z=0;
+  // The deck moves left here. Start on its trailing portion over the gap.
+  // Two 0.30-unit walking steps still fall short of the shore at x=1.
+  a.x=.35;a.z=0;
+  assert.ok(Math.abs(a.x-g.bridge)<=1.45&&g.hasSupport(a.x,a.z));
+  assert.ok(a.x+2*6*STEP<g.tiles[0].x-1);
   assert.equal(leg(g,a,g.tiles[0],false),null);
 });
 

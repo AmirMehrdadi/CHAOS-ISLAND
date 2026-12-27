@@ -222,6 +222,7 @@ function setConnectionState(next,message=''){
 }
 const audio=createAudio();
 const drawHazards=hazardView(scene);
+const pushButton=$('#shove');
 // Use the same tile renderer for the lobby preview and live snapshots.
 state={...new Game().snapshot(),phase:'preview',code:'',host:''};
 room={sessionId:'preview'};
@@ -538,7 +539,6 @@ $('#lessMotion').onchange=applyMotion;
 applyMotion();
 
 const keys={};let joy={x:0,y:0},jump=false,shove=false;
-const pushButton=$('#shove');
 function queueShove(){
   if(!activePlayer())return;
   if(document.activeElement instanceof HTMLElement)document.activeElement.blur();
