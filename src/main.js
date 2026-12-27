@@ -52,6 +52,8 @@ root.innerHTML=`<div id="count" class="hidden"></div><div class="hud"><div id="d
 <div class="panel hidden" id="waiting"><div class="eyebrow" id="waitingLabel">PRIVATE ROOM</div><h1 id="code">------</h1><p id="shareHint">Share this code with friends.</p><button class="btn secondary" id="copyInvite">COPY INVITE LINK</button><output id="inviteFeedback"></output><p id="roster"></p><button class="btn hidden" id="ready">READY</button><button class="btn" id="start">START GAME</button><p id="waitingStatus">Waiting for at least 2 players</p></div>
 <div class="panel hidden" id="result"><div class="eyebrow">ROUND COMPLETE</div><h1 id="resultTitle" aria-live="polite"></h1><p id="resultText"></p><ol id="standings" style="list-style:none;padding:0"></ol><button class="btn" id="again">REMATCH</button><p id="readyStatus"></p></div><div class="mobile-controls hidden" id="controls"><div class="stick" id="stick" role="group" aria-label="Movement joystick"></div><button class="jump" id="jump" aria-label="Jump">JUMP</button></div>`;
 const $=s=>document.querySelector(s), show=(s,on)=>$(s).classList.toggle('hidden',!on);
+root.tabIndex=-1;
+root.setAttribute('aria-label','Chaos Island arena');
 const scene=new THREE.Scene();scene.background=new THREE.Color('#a9dcd3');scene.fog=new THREE.Fog('#a9dcd3',35,85);
 const camera=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,150);camera.position.set(0,20,27);camera.lookAt(innerWidth>=950?-8:0,0,0);
 let renderer=null,rendererError=null,graphicsNotice=null;const quality=new Quality(devicePixelRatio);
@@ -83,16 +85,20 @@ try{renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-perfo
 }
 catch(error){rendererError=error;blockGraphics('3D graphics are unavailable in this browser. Enable WebGL/WebGL2 or try a supported, up-to-date browser. The match cannot start on this device.');}
 scene.add(new THREE.HemisphereLight('#d9fff0','#315b50',2.1));const sun=new THREE.DirectionalLight('#fff0c7',3.2);sun.position.set(-12,22,10);scene.add(sun);
-const mat=c=>new THREE.MeshStandardMaterial({color:c,roughness:.8});const grass=mat('#68a86e'),sand=mat('#e6c982'),rock=mat('#647d78'),leaf=mat('#236b54'),trunk=mat('#79563a');
+const mat=c=>new THREE.MeshStandardMaterial({color:c,roughness:.8});const grass=mat('#71bd63'),sand=mat('#e6c982'),rock=mat('#526272'),leaf=mat('#236b54'),trunk=mat('#79563a');
 const world=createWorld(scene), effects=createCollapseEffects(scene);
 const tileMeshes=new Map(), avatars=new Map();const tileGeo=new THREE.BoxGeometry(2,1.2,2);const tileWarn=mat('#ed8b42'),tileQuake=mat('#d7b85b');
 const safeRadius={value:11};
+
 const groundMaterial=mat('#ffffff');
 groundMaterial.vertexColors=true;
 const colors=[];
 const normals=tileGeo.getAttribute('normal');
 for(let i=0;i<normals.count;i++){
-  const color=normals.getY(i)===1?grass.color:sand.color;
+  const vertex=tileGeo.attributes.position;
+  const top=normals.getY(i)===1;
+  const color=top?grass.color.clone():vertex.getY(i)>0?sand.color:rock.color;
+  if(top)color.multiplyScalar(1+vertex.getX(i)*.055-vertex.getZ(i)*.04);
   colors.push(color.r,color.g,color.b);
 }
 tileGeo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
@@ -136,8 +142,14 @@ function avatar(p) {
     oval(suit,0,2,0,.46,.21,.4);
     oval(ink,0,1.89,.43,.48,.05,.33);
   }
+  // A knotted scarf and a short pair of tails follow the runner's stride.
+  const scarf=mat('#ffad38');
+  oval(scarf,0,1.08,0,.49,.11,.44);
+  oval(scarf,-.41,1.07,-.15,.16,.15,.16);
+  g.userData.tail=oval(scarf,-.47,1.03,-.39,.12,.08,.32);
   g.userData.feet=feet;
   const canvas=document.createElement('canvas');canvas.width=256;canvas.height=64;const c=canvas.getContext('2d');c.font='bold 26px sans-serif';c.textAlign='center';c.fillStyle='white';c.strokeStyle='#17333a';c.lineWidth=5;c.strokeText(p.name,128,40);c.fillText(p.name,128,40);const texture=new THREE.CanvasTexture(canvas),label=new THREE.Sprite(new THREE.SpriteMaterial({map:texture,transparent:true}));label.scale.set(3,.75,1);label.position.y=2.75;g.add(label);scene.add(g);return g}
+let previousHudPhase='';
 let room=null,state=null,previousPhase='',wasGone=new Set(),wasWarn=new Set(),shake=0,muted=false,lastHazardKey='';
 const endpoint=import.meta.env.VITE_SERVER_URL || `${location.protocol==='https:'?'wss':'ws'}://${location.hostname}:2567`;
 const client=new Client(endpoint);
@@ -401,7 +413,10 @@ g.traverse(part=>{
   part.material?.map?.dispose();
   part.material?.dispose();
 });
-avatars.delete(id)}for(const p of players){let g=avatars.get(p.id);if(!g){g=avatar(p);avatars.set(p.id,g)}const old=g.userData.target;if(p.id===room.sessionId){for(const event of playerFeedback(old,p)){if(event==='jump')audio.play('jump');if(event==='edgeJump')audio.play('edgeJump');if(event==='land')audio.play('land');if(event==='bump'){audio.play('bump');shake=Math.max(shake,.14);g.userData.bump=.18}if(event==='eliminated'&&!(phase==='result'&&!state.winner)){audio.play('eliminated');shake=.5}}}g.userData.target=p;g.visible=p.alive||p.y>-8}
+avatars.delete(id)}for(const p of players){let g=avatars.get(p.id);if(!g){g=avatar(p);avatars.set(p.id,g)}const old=g.userData.target;if(p.id===room.sessionId){for(const event of playerFeedback(old,p)){if(event==='jump')audio.play('jump');if(event==='edgeJump'){
+  audio.play('edgeJump');
+  g.userData.rescue=.32;
+}if(event==='land')audio.play('land');if(event==='bump'){audio.play('bump');shake=Math.max(shake,.14);g.userData.bump=.18}if(event==='eliminated'&&!(phase==='result'&&!state.winner)){audio.play('eliminated');shake=.5}}}g.userData.target=p;g.visible=p.alive||p.y>-8}
 for(const t of tiles){let m=tileMeshes.get(t.id);if(!m){m=new THREE.Mesh(tileGeo,groundMaterial);m.position.set(t.x,-.6,t.z);const crack=new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-.7,.606,-.55),new THREE.Vector3(-.15,.606,-.12),new THREE.Vector3(-.15,.606,-.12),new THREE.Vector3(.05,.606,.22),new THREE.Vector3(.05,.606,.22),new THREE.Vector3(.7,.606,.6),new THREE.Vector3(.05,.606,.22),new THREE.Vector3(.5,.606,-.3)]),new THREE.LineBasicMaterial({color:'#663f2c'}));crack.visible=false;m.add(crack);m.userData.crack=crack;
 const border=new THREE.LineSegments(warningEdge,outline);
 border.visible=false;
@@ -421,6 +436,11 @@ if(phase==='playing'&&local?.alive){
   if($('#danger').textContent!==message)$('#danger').textContent=message;
 }else if($('#danger').textContent)$('#danger').textContent='';
 const alert=$('#phase');
+root.classList.toggle('round-live',phase==='playing'||phase==='countdown');
+if(phase!==previousHudPhase){
+  previousHudPhase=phase;
+  if(phase==='playing')$('#game').focus({preventScroll:true});
+}
 alert.classList.toggle('urgent',phase==='playing'&&!!state.hazard);
 if(cue) $('#phase').textContent=local && !local.alive?
   (local.reason||'Eliminated')+' · WATCHING '+(players.find(p=>p.id===watching)?.name||'')+' · '+cue:cue;
@@ -556,7 +576,7 @@ for(const mesh of tileMeshes.values()){
   // Keep the playable top planar. Only the fracture tilts before support ends.
   mesh.userData.crack.rotation.z=reducedMotion.matches?0:pose.tilt;
   mesh.userData.crack.visible=pose.supported&&tile.status==='warning';
-  mesh.rotation.z=pose.supported||reducedMotion.matches?0:pose.tilt;
+  mesh.rotation.z=pose.supported||reducedMotion.matches?0:pose.tilt*1.4;
   mesh.rotation.x=pose.supported||reducedMotion.matches?0:-pose.tilt*.45;
   if(!pose.supported){
     mesh.userData.crack.visible=false;
@@ -572,16 +592,34 @@ for(const mesh of tileMeshes.values()){
 if(renderer&&quality.sample(dt))renderer.setPixelRatio(quality.dpr);
 for(const g of avatars.values()){const p=g.userData.target;if(!p)continue;const pose=state?.phase==='playing'?(p.id===room?.sessionId?motion.preview(controls(),(now-lastSent)/50):motion.remote(p.id,now)):null;
 const target=pose||p;
+const rescue=g.userData.rescue||0;
+g.userData.rescue=Math.max(0,rescue-dt);
+if(!reducedMotion.matches){
+  const impact=(g.userData.bump||0)/.18;
+  g.userData.tail.scale.x=.12+impact*.12;
+  g.userData.tail.scale.z=.32+rescue*.75;
+}
 g.position.set(target.x,target.y,target.z);
 const turn=target.angle-g.rotation.y;
 g.rotation.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*Math.min(1,dt*14);
 g.rotation.z=THREE.MathUtils.damp(g.rotation.z,(p.y<-.5?.45:0)+(g.userData.bump>0?-.22:0),6,dt);g.userData.bump=Math.max(0,(g.userData.bump||0)-dt);const moving=Math.hypot(p.input?.x||0,p.input?.z||0)>.1;const bounce=p.grounded&&moving?Math.sin(now*.012)*.045:0;const stride=moving?Math.sin(now*.018)*.16:0;
 const [left,right]=g.userData.feet;
+g.userData.tail.rotation.x=reducedMotion.matches?0:stride*1.6;
 left.position.z=.08+stride;
 right.position.z=.08-stride;
-const stretch=p.grounded?bounce:Math.min(.12,Math.max(0,p.y)*.09);
+const stretch=reducedMotion.matches?0:p.grounded?bounce-(g.userData.bump||0)*.45:Math.min(.12,Math.max(0,p.y)*.09);
 g.scale.set(1-stretch,1+stretch,1-stretch)}const focus=state?.players.find(p=>p.id===room?.sessionId&&p.alive) || state?.players.find(p=>p.id===watching&&p.alive)||state?.players.find(p=>p.alive);
 const me=avatars.get(focus?.id);if(me){camera.position.x=THREE.MathUtils.damp(camera.position.x,me.position.x,2,dt);camera.position.z=THREE.MathUtils.damp(camera.position.z,me.position.z+22,3,dt);
 camera.position.y=THREE.MathUtils.damp(camera.position.y,18,3,dt);
 camera.lookAt(camera.position.x,0,camera.position.z-22)}if(shake>0&&!reducedMotion.matches){shake-=dt;camera.position.x+=(Math.random()-.5)*shake}if(renderer)renderer.render(scene,camera)}requestAnimationFrame(loop);
-addEventListener('resize',()=>{if(!state)camera.lookAt(innerWidth>=950?-8:0,0,0);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();if(renderer)renderer.setSize(innerWidth,innerHeight)});
+// Keep the full canvas below the measured HUD, including wrapped mobile cues.
+function sizeArena(){
+  if(!state)camera.lookAt(innerWidth>=950?-8:0,0,0);
+  const height=Math.max(1,innerHeight-$('.hud').offsetHeight);
+  camera.aspect=innerWidth/height;
+  camera.updateProjectionMatrix();
+  renderer?.setSize(innerWidth,height);
+}
+new ResizeObserver(sizeArena).observe($('.hud'));
+addEventListener('resize',sizeArena);
+sizeArena();

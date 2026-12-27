@@ -6,7 +6,17 @@ export function createWorld(scene) {
   const trunk = material('#9e6d44'), leaf = material('#267b60'), leafLight = material('#4da578');
   const sand = material('#e3c58b'), stone = material('#7c9184'), foam = new THREE.MeshBasicMaterial({ color:'#b6f4df', transparent:true, opacity:.32, side:THREE.DoubleSide });
   const waterGeometry = new THREE.PlaneGeometry(160,160,40,40);
-  const water = new THREE.Mesh(waterGeometry, material('#36a5a4',{roughness:.36, metalness:.1}));
+  const water = new THREE.Mesh(waterGeometry, material('#158eaa',{roughness:.36, metalness:.1}));
+  const seaColors=[];
+  for(let i=0;i<waterGeometry.attributes.position.count;i++){
+    const x=waterGeometry.attributes.position.getX(i),z=waterGeometry.attributes.position.getY(i);
+    const color=new THREE.Color('#a1ffe4').lerp(new THREE.Color('#195481'),
+      Math.min(1,Math.abs(Math.hypot(x,z)-10)/24));
+    seaColors.push(color.r,color.g,color.b);
+  }
+  waterGeometry.setAttribute('color',new THREE.Float32BufferAttribute(seaColors,3));
+  water.material.vertexColors=true;
+  water.material.color.set('#ffffff');
   water.rotation.x=-Math.PI/2; water.position.y=-1.85; scene.add(water);
   // The waves are separable. Evaluate one sine per column and one cosine
   // per row, with analytic normals instead of periodic full-grid rebuilds.
@@ -38,14 +48,43 @@ export function createWorld(scene) {
   const trunkGeometry=new THREE.CylinderGeometry(.13,.25,2.4,8,1);
   const frondGeometry=new THREE.SphereGeometry(1,8,5);frondGeometry.scale(.36,.1,1.35);
   const scenery=new THREE.Group();
-  for(let i=0;i<17;i++) {
-    const angle=i*Math.PI*2/17, radius=12.3+(i%3)*.65;
-    const group=new THREE.Group(), stem=new THREE.Mesh(trunkGeometry,trunk);stem.position.y=.35;stem.rotation.z=.13;group.add(stem);
-    for(let n=0;n<6;n++){const frond=new THREE.Mesh(frondGeometry,n%2?leaf:leafLight);frond.position.set(.13,1.5,0);frond.rotation.y=n*Math.PI/3;frond.rotation.x=.22;group.add(frond)}
-    const scale=.65+(i%4)*.11;group.scale.setScalar(scale);group.position.set(Math.cos(angle)*radius,-.2,Math.sin(angle)*radius);group.rotation.y=angle;scenery.add(group);
+  // Each palm grows from a reef above the waterline outside playable support.
+  const rockGeometry=new THREE.DodecahedronGeometry(1,0);
+  const basalt=material('#405870'), coral=material('#ff8466');
+  for(let i=0;i<13;i++){
+    const angle=i*2.39996;
+    const radius=13.1+(i%4)*.85;
+    const reef=new THREE.Group();
+    reef.position.set(Math.cos(angle)*radius,-.63,Math.sin(angle)*radius);
+    reef.rotation.y=-angle;
+    scenery.add(reef);
+    for(let j=0;j<5;j++){
+      const lump=new THREE.Mesh(rockGeometry,j===0?sand:j%2?stone:basalt);
+      lump.position.set(j===0?0:Math.cos(j*1.6)*.78,j===0?-.44:-.93,Math.sin(j*1.6)*.8);
+      lump.scale.set(j===0?1.26:.61,j===0?.52:.83,j===0?1.18:.68);
+      lump.rotation.y=j*.86;
+      reef.add(lump);
+    }
+    const crown=new THREE.Group();
+    crown.scale.setScalar(Math.sin(angle)>.45?.48:.76+(i%3)*.17);
+    reef.add(crown);
+    const stem=new THREE.Mesh(trunkGeometry,trunk);
+    stem.position.y=1.1;
+    stem.rotation.z=.15;
+    crown.add(stem);
+    for(let n=0;n<7;n++){
+      const heading=n*2*Math.PI/7;
+      const frond=new THREE.Mesh(frondGeometry,n%2?leaf:leafLight);
+      frond.position.set(-.34+.69*Math.sin(heading),2.29,.69*Math.cos(heading));
+      frond.rotation.set(.24+(n%3)*.12,heading,0,'YXZ');
+      crown.add(frond);
+      const shoot=new THREE.Mesh(frondGeometry,n%3?leafLight:coral);
+      shoot.position.set(.5+.25*Math.sin(heading),.13,.25*Math.cos(heading));
+      shoot.rotation.set(-.8,heading,0,'YXZ');
+      shoot.scale.setScalar(.36);
+      reef.add(shoot);
+    }
   }
-  const rockGeometry=new THREE.DodecahedronGeometry(1,1);
-  for(let i=0;i<20;i++){const angle=i*2.399,r=11.4+(i%4)*.8;const mesh=new THREE.Mesh(rockGeometry,i%3?sand:stone);mesh.position.set(Math.cos(angle)*r,-1.05,Math.sin(angle)*r);mesh.scale.set(.35+(i%3)*.14,.18,.3+(i%4)*.09);scenery.add(mesh)}
   scenery.updateMatrixWorld(true);
   const batches=new Map();
   scenery.traverse(part=>{

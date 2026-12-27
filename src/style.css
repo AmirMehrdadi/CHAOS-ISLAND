@@ -111,3 +111,38 @@ button,select,.field{min-height:44px}
   .stats{flex-direction:row;flex-wrap:wrap;justify-content:end}
   .pill{padding:7px;font-size:10px}
 }
+
+/* The header participates in layout so longer warnings cannot cover the runner. */
+#game{display:flex;flex-direction:column}
+#game>canvas{order:1;flex:1 1 0;min-height:0}
+#game .hud{
+  position:relative;inset:auto;flex:none;gap:6px;padding:calc(6px + env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 7px max(12px,env(safe-area-inset-left));
+  background:linear-gradient(110deg,#082937,#10474b);border-bottom:3px solid #ffc867;
+  font-variant-numeric:tabular-nums
+}
+#game .top,#game .bottom,#game .stats{align-items:center;gap:6px;flex-direction:row;flex-wrap:wrap;margin:0;padding:0}
+#game .bottom>div:first-child{width:auto;flex:1;min-width:0;text-align:left}
+#game .pill{background:#071d2b;padding:6px 10px;backdrop-filter:none;letter-spacing:0}
+#game .status{font:800 clamp(12px,1.55vw,16px)/1.25 system-ui;max-width:100%;letter-spacing:.025em;padding:3px 6px}
+#game .urgent{background:#ffd878;color:#322005}
+#game #danger:not(:empty){position:static;transform:none;order:3;max-width:100%;padding:4px 8px;font-size:13px}
+#game .hint,#game .top .eyebrow{display:none}
+#game #ping{position:static}
+#game #leave,#game #mute{min-width:44px;min-height:44px}
+#game .hud .brand{font-weight:950;letter-spacing:-.05em}
+#result.won{border:3px solid #ffce5a;box-shadow:0 0 0 6px #064343,0 16px 55px #031b2c99}
+#result.won #resultTitle:before{content:'★';display:block;color:#ffcf56;font-size:.8em;margin-bottom:12px}
+@media(max-width:760px),(max-height:500px){
+  #game .hud .brand,#game .hud #ping,#game .hud #roomlabel{display:none}
+  #game .top>div:first-child{display:none}
+  #game .stats{width:100%;justify-content:space-between}
+  #game .pill{font-size:10px;padding:5px 7px}
+  #game .bottom{flex-wrap:nowrap}
+  #game .hud{gap:2px}
+  #game #watch{max-width:27vw}
+}
+@media(max-height:500px) and (orientation:landscape){
+  #game .hud{display:grid;grid-template-columns:auto 1fr;gap:4px}
+  #game .bottom{justify-content:end}
+  #game #danger:not(:empty){grid-column:1/-1}
+}

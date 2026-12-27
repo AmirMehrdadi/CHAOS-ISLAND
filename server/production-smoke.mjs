@@ -27,7 +27,14 @@ try{
   await p.click('#chooseSolo');
   await p.click('#solo');
   await p.waitForSelector('#count',{timeout:10000});
-  await p.waitForFunction(()=>document.querySelector('#phase').textContent.includes('SURVIVE'),null,{timeout:10000});
+  // The round clock starts at 04:00 and only advances during play.
+  await p.waitForFunction(()=>document.querySelector('#count').classList.contains('hidden') &&
+    /^03:5[89]$/.test(document.querySelector('#clock').textContent),null,{timeout:10000});
+  const firstClock=await p.textContent('#clock');
+  await p.waitForFunction(previous=>document.querySelector('#clock').textContent<previous,
+    firstClock,{timeout:3000});
+  await p.waitForFunction(()=>/LEAVE CRACKS · SINKING IN [1-4]/.test(document.querySelector('#phase').textContent),
+    null,{timeout:5000});
   console.log({menuMs:first,playMs:await p.evaluate(()=>performance.now()),external,errors});
   await p.click('#leave');await p.waitForSelector('#friends');
   assert.deepEqual(errors,[]);
