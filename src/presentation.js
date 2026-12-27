@@ -1,14 +1,13 @@
-export function collapse(status,deadline,time){
+export function collapse(status,deadline,time,out={}){
   const age=time-deadline;
   const warning=status==='warning'&&age<0;
   const sink=status!=='solid'&&!warning?Math.min(1,Math.max(0,age/.45)):0;
-  return {
-    visible:sink<1,
-    supported:status==='solid'||warning,
-    shake:warning&&age>=-2?Math.sin(age*25)*.035:0,
-    tilt:warning?Math.max(0,1+age/.6)*.08:sink?.08+sink*.4:0,
-    depth:sink*2.6
-  };
+  out.visible=sink<1;
+  out.supported=status==='solid'||warning;
+  out.shake=warning&&age>=-2?Math.sin(age*25)*.035:0;
+  out.tilt=warning?Math.max(0,1+age/.6)*.08:sink?.08+sink*.4:0;
+  out.depth=sink*2.6;
+  return out;
 }
 
 export function standings(players,elapsed){

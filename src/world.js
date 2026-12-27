@@ -8,7 +8,31 @@ export function createWorld(scene) {
   const waterGeometry = new THREE.PlaneGeometry(160,160,40,40);
   const water = new THREE.Mesh(waterGeometry, material('#36a5a4',{roughness:.36, metalness:.1}));
   water.rotation.x=-Math.PI/2; water.position.y=-1.85; scene.add(water);
-  const base = waterGeometry.attributes.position.array.slice();
+  // The waves are separable. Evaluate one sine per column and one cosine
+  // per row, with analytic normals instead of periodic full-grid rebuilds.
+  const positions=waterGeometry.attributes.position;
+  const normals=waterGeometry.attributes.normal;
+  const width=waterGeometry.parameters.widthSegments+1;
+  const heights=new Float32Array(width);
+  const slopes=new Float32Array(width);
+  function waves(time){
+    for(let i=0;i<width;i++){
+      const angle=positions.getX(i)*.17+time*.8;
+      heights[i]=Math.sin(angle)*.16;
+      slopes[i]=-.17*.16*Math.cos(angle);
+    }
+    for(let row=0;row<positions.count;row+=width){
+      const angle=positions.getY(row)*.14-time*.6;
+      const height=Math.cos(angle)*.12;
+      const slope=.14*.12*Math.sin(angle);
+      for(let i=0;i<width;i++){
+        positions.setZ(row+i,heights[i]+height);
+        const scale=1/Math.sqrt(1+slopes[i]**2+slope**2);
+        normals.setXYZ(row+i,slopes[i]*scale,slope*scale,scale);
+      }
+    }
+    positions.needsUpdate=normals.needsUpdate=true;
+  }
   const rings=[];
   for(let i=0;i<3;i++) { const ring=new THREE.Mesh(new THREE.RingGeometry(11.9+i*.6,12.02+i*.6,96),foam); ring.rotation.x=-Math.PI/2;ring.position.y=-1.76+i*.01;scene.add(ring);rings.push(ring); }
   const trunkGeometry=new THREE.CylinderGeometry(.13,.25,2.4,8,1);
@@ -40,7 +64,8 @@ export function createWorld(scene) {
     const frame=Math.floor(time*30);
     if(frame===this.lastWave)return;
     this.lastWave=frame;
-    const positions=waterGeometry.attributes.position;for(let i=0;i<positions.count;i++){const x=base[i*3],y=base[i*3+1];positions.setZ(i,Math.sin(x*.17+time*.8)*.16+Math.cos(y*.14-time*.6)*.12)}positions.needsUpdate=true; if(Math.floor(time*5)!==this.lastNormal){waterGeometry.computeVertexNormals();this.lastNormal=Math.floor(time*5)}rings.forEach((ring,i)=>{const scale=1+((time*.025+i*.33)%1)*.08;ring.scale.setScalar(scale)})} };
+    waves(time);
+    rings.forEach((ring,i)=>{const scale=1+((time*.025+i*.33)%1)*.08;ring.scale.setScalar(scale)})} };
 }
 
 export function createCollapseEffects(scene) {

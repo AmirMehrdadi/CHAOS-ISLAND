@@ -76,3 +76,38 @@ button,select,.field{min-height:44px}
 
 #quality{font:inherit;background:#092732;color:white;border:1px solid #ffffff66;padding:6px;border-radius:8px}
 :focus-visible{outline:3px solid #ffca60;outline-offset:2px}
+
+/* Keep warnings above the playfield and outside the two thumb targets. */
+#danger:not(:empty){
+  position:absolute;top:23%;left:50%;transform:translateX(-50%);
+  max-width:80vw;text-align:center;border-radius:10px;padding:8px 14px;
+  color:#fff;background:#782818;border:2px solid #ffdc84;font-weight:800;
+  font-size:clamp(12px,1.8vw,16px)
+}
+#game.calm *,#game.calm *::after{animation:none!important;transition:none!important}
+.motion-setting{display:flex;align-items:center;justify-content:center;gap:10px;min-height:44px}
+.motion-setting input{width:22px;height:22px;accent-color:#c8f169}
+#tips{border-left:3px solid #ffca60;padding:8px;background:#082833}
+#tips button{margin:2px}
+#tips p{color:#f4fff8}
+#lobby small{color:#cdf4e6}
+#game .panel{max-height:calc(100dvh - 28px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overscroll-behavior:contain}
+@media(pointer:coarse),(max-width:700px){
+  .field,#watch,#quality{font-size:16px}
+  .mobile-controls{user-select:none;-webkit-touch-callout:none}
+  .stick,.jump{flex-shrink:0}
+  .bottom{padding-bottom:calc(128px + env(safe-area-inset-bottom))}
+  .stats{gap:4px}
+  #ping{display:none}
+}
+@media(max-height:500px) and (orientation:landscape){
+  .bottom{padding-bottom:env(safe-area-inset-bottom);margin:0 110px}
+  .top .brand,.top .eyebrow,#roomlabel{display:none}
+  .stats{flex-direction:row;flex-wrap:wrap;justify-content:center}
+  #danger:not(:empty){top:25%;max-width:60vw}
+}
+@media(max-width:380px){
+  .brand,.hint{display:none}
+  .stats{flex-direction:row;flex-wrap:wrap;justify-content:end}
+  .pill{padding:7px;font-size:10px}
+}

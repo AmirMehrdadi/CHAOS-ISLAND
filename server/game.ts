@@ -227,14 +227,19 @@ export class Game {
     if(finalCollapse)return true;
     // Test the cumulative batch, including previously warned footholds.
     for(const player of this.players.values()){
-      if(!player.alive||!player.grounded||Math.hypot(player.x-t.x,player.z-t.z)>JUMP_HORIZONTAL_REACH+1.5)continue;
+      if(!player.alive||player.y<0)continue;
+      // Preserve scheduled landings as well as the next two footholds.
+      // A grounded source can reach the threatened tile via an intermediate leg.
+      if(Math.hypot(player.x-t.x,player.z-t.z)>3*JUMP_HORIZONTAL_REACH+1.5)continue;
       const under=this.tiles.find(tile=>tile.status!=='gone'&&
         Math.abs(player.x-tile.x)<=1&&Math.abs(player.z-tile.z)<=1);
-      if(!under)continue;
+      const riding=!this.finalIslandCollapseStarted &&
+        Math.abs(player.x-this.bridge)<=1.45 && Math.abs(player.z)<=.65;
+      if(player.grounded&&!under&&!riding)continue;
       const targets=this.tiles.filter(tile=>tile.status==='solid'&&
         Math.hypot(tile.x-player.x,tile.z-player.z)<=JUMP_HORIZONTAL_REACH);
       targets.sort((a,b)=>a.x*a.x+a.z*a.z-b.x*b.x-b.z*b.z);
-      if(escapePlan(this,player,targets,true))continue;
+      if(escapePlan(this,player,targets,player.grounded))continue;
       t.status=oldStatus;
       t.deadline=oldDeadline;
       return false;
@@ -333,10 +338,11 @@ function onward(game:Game,from:Landing,visited:Set<string>,depth:number):boolean
 }
 
 export function escapePlan(game:Game,player:RouteStart,targets:Tile[],forceJump=false){
-  const origin=game.tiles.find(t=>Math.abs(player.x-t.x)<=1&&Math.abs(player.z-t.z)<=1);
+  const origin=game.tiles.find(t=>t.status!=='gone'&&Math.abs(player.x-t.x)<=1&&Math.abs(player.z-t.z)<=1);
   for(const tile of targets){
     if(!safe(game,tile,game.elapsed)||Math.hypot(tile.x-player.x,tile.z-player.z)>JUMP_HORIZONTAL_REACH)continue;
-    const landing=(!forceJump&&leg(game,player,tile,false))||leg(game,player,tile,true);
+    const walk=forceJump?null:leg(game,player,tile,false);
+    const landing=walk&&!unsafeLanding(game,walk)?walk:leg(game,player,tile,true);
     if(!landing||unsafeLanding(game,landing))continue;
     const visited=new Set([origin?.id??'',tile.id]);
     if(tile.id==='0,0'||onward(game,landing,visited,2))

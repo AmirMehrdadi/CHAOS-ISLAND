@@ -26,15 +26,16 @@ import { createAudio } from './audio.js';
 import { createWorld, createCollapseEffects } from './world.js';
 
 const root=document.querySelector('#game');
-root.innerHTML=`<div id="count" class="hidden"></div><div class="hud"><div class="top"><div><div class="brand">CHAOS<span> ISLAND</span></div><div class="eyebrow">LAST ONE STANDING</div></div><div class="stats"><output class="pill" hidden id="ping"></output><button class="pill sound" id="mute" aria-pressed="false">SOUND ON</button><div class="pill">SURVIVORS <b id="survivors">0</b></div><div class="pill">TIME <b id="clock">04:00</b></div></div></div><div class="bottom"><div><div class="status" id="phase" role="status">FIND YOUR FRIENDS</div><div class="hint">WASD / ARROWS to move · SPACE to jump<br>Jump just after an edge to recover. At 2:30, reach the center.</div></div><select aria-label="Watch survivor" id="watch" style="pointer-events:auto" class="pill hidden"></select><div class="pill" id="roomlabel">PRIVATE ROOM</div><button class="pill sound hidden" id="leave" type="button">LEAVE MATCH</button></div></div>
+root.innerHTML=`<div id="count" class="hidden"></div><div class="hud"><div id="danger" role="alert"></div><div class="top"><div><div class="brand">CHAOS<span> ISLAND</span></div><div class="eyebrow">LAST ONE STANDING</div></div><div class="stats"><output class="pill" hidden id="ping"></output><button class="pill sound" id="mute" aria-pressed="false">SOUND ON</button><div class="pill">SURVIVORS <b id="survivors">0</b></div><div class="pill">TIME <b id="clock">04:00</b></div></div></div><div class="bottom"><div><div class="status" id="phase" role="status" aria-atomic="true">FIND YOUR FRIENDS</div><div class="hint">WASD / ARROWS to move · SPACE to jump<br>Jump just after an edge to recover. At 2:30, reach the center.</div></div><select aria-label="Watch survivor" id="watch" style="pointer-events:auto" class="pill hidden"></select><div class="pill" id="roomlabel">PRIVATE ROOM</div><button class="pill sound hidden" id="leave" type="button">LEAVE MATCH</button></div></div>
 <div class="panel" id="lobby">
 <div class="eyebrow">LAST ONE STANDING</div><h1>CHAOS<br><em>ISLAND</em></h1>
-<p>Stay inside the ring. Jump the red bar and leave cracked tiles before they sink.</p>
+<p>Move inside the ring. Jump the red bar. Leave cracked ground before it sinks.</p>
 <div class="actions">
 <input class="field" id="name" maxlength="16" placeholder="YOUR NAME" aria-label="Player name">
 <label class="eyebrow">Graphics <select id="quality" aria-label="Graphics quality"><option value="auto">Auto</option><option value="low">Low</option><option value="high">High</option></select></label>
-<div id="modes"  class="actions"><button class="btn" id="chooseSolo">PLAY SOLO</button><button class="btn secondary" id="friends">PLAY WITH FRIENDS</button></div>
+<div id="modes"  class="actions"><button class="btn" id="chooseSolo">PLAY SOLO</button><small>One player against three bots</small><button class="btn secondary" id="friends">PLAY WITH FRIENDS</button></div>
 <div class="actions hidden" id="soloMenu">
+<button type="button" class="btn secondary" id="guide">HOW TO PLAY</button>
 <section id="tips" aria-label="How to play">
 <p id="lesson" aria-live="polite"></p>
 <button type="button" class="btn secondary" id="nextTip">NEXT</button>
@@ -45,7 +46,7 @@ root.innerHTML=`<div id="count" class="hidden"></div><div class="hud"><div class
 <div id="description"></div><button class="btn" id="solo">START SOLO</button></div>
 <div class="actions hidden" id="online">
 <button class="btn" id="host">CREATE PRIVATE ROOM</button>
-<input class="field" id="roomcode" maxlength="6" placeholder="ROOM CODE" aria-label="Room code">
+<input class="field" aria-describedby="error" autocapitalize="characters" spellcheck="false" id="roomcode" maxlength="6" placeholder="ROOM CODE" aria-label="Room code">
 <button class="btn secondary" id="join">JOIN ROOM</button><div class="eyebrow">PRIVATE ROOMS · 2–6 PLAYERS</div></div>
 <button class="btn secondary hidden" id="back">BACK</button></div><p id="error" role="alert"></p></div>
 <div class="panel hidden" id="waiting"><div class="eyebrow" id="waitingLabel">PRIVATE ROOM</div><h1 id="code">------</h1><p id="shareHint">Share this code with friends.</p><button class="btn secondary" id="copyInvite">COPY INVITE LINK</button><output id="inviteFeedback"></output><p id="roster"></p><button class="btn hidden" id="ready">READY</button><button class="btn" id="start">START GAME</button><p id="waitingStatus">Waiting for at least 2 players</p></div>
@@ -96,6 +97,11 @@ for(let i=0;i<normals.count;i++){
 }
 tileGeo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
 for(const material of [groundMaterial,tileWarn,tileQuake])clipGround(material,safeRadius);
+// Shared irregular undercut below the square collision surface.
+const shelf=new THREE.CylinderGeometry(.94,.54,1.05,7,1);
+shelf.translate(0,-1.03,0);
+const warningEdge=new THREE.EdgesGeometry(tileGeo);
+const outline=new THREE.LineBasicMaterial({color:'#fff4c4'});
 const ring=new THREE.Mesh(new THREE.TorusGeometry(11,.09,8,100),new THREE.MeshBasicMaterial({color:'#d7fa82'}));ring.rotation.x=Math.PI/2;ring.position.y=.1;scene.add(ring);
 const finalIslandRing=new THREE.Mesh(new THREE.TorusGeometry(2.05,.075,8,64),new THREE.MeshBasicMaterial({color:'#ffbd62',transparent:true,opacity:.95}));finalIslandRing.rotation.x=Math.PI/2;finalIslandRing.position.y=.14;finalIslandRing.visible=false;scene.add(finalIslandRing);
 const bodyGeometry=new THREE.SphereGeometry(1,12,8);
@@ -284,7 +290,7 @@ $('#difficulty').onchange=()=>{
 };
 $('#difficulty').onchange();
 const lessons=[
-  '1 / 3 · Solo pits you against three bots. Move with WASD, arrows or the touch stick.',
+  '1 / 3 · Move with WASD, arrows or the touch stick. Outlast three bots to win.',
   '2 / 3 · Press Space or tap Jump to clear the red bar. You can jump just after leaving an edge.',
   '3 / 3 · Leave cracked tiles before they sink. Stay inside the ring and be the last survivor.'
 ];
@@ -298,16 +304,35 @@ function dismissTips(){
   $('#difficulty').focus();
   try{localStorage.setItem('chaosTips','seen')}catch{}
 }
+$('#guide').onclick=()=>{
+  tip=0;
+  displayTip();
+  show('#tips',true);
+  $('#nextTip').focus();
+};
 $('#nextTip').onclick=()=>{if(tip===2)dismissTips();else{tip++;displayTip()}};
 $('#skipTips').onclick=dismissTips;
 $('#chooseSolo').onclick=()=>{
   menu('soloMenu');
   tip=0;displayTip();
   try{show('#tips',!localStorage.getItem('chaosTips'))}catch{show('#tips',true)}
+  ($('#tips').classList.contains('hidden')?$('#difficulty'):$('#nextTip')).focus();
 };
-$('#friends').onclick=()=>menu('online');
+$('#friends').onclick=()=>{
+  menu('online');
+  $('#host').focus();
+};
 $('#back').onclick=()=>{if(connectionState==='connecting'){connectionAttempt++;setConnectionState('idle','Connection cancelled.')}menu('modes')};
 if($('#roomcode').value)menu('online');
+$('#roomcode').addEventListener('keydown',event=>{
+  if(event.key==='Enter'&&!event.isComposing)$('#join').click();
+});
+$('#game').addEventListener('keydown',event=>{
+  if(event.key==='Escape'&&!$('#back').classList.contains('hidden')&&!$('#lobby').classList.contains('hidden')){
+    $('#back').click();
+    $('#chooseSolo').focus();
+  }
+});
 $('#ready').onclick=()=>room.send('ready');
 let rosterKey='';
 function roster(players,host){
@@ -375,20 +400,52 @@ g.traverse(part=>{
   part.material?.dispose();
 });
 avatars.delete(id)}for(const p of players){let g=avatars.get(p.id);if(!g){g=avatar(p);avatars.set(p.id,g)}const old=g.userData.target;if(p.id===room.sessionId){for(const event of playerFeedback(old,p)){if(event==='jump')audio.play('jump');if(event==='edgeJump')audio.play('edgeJump');if(event==='land')audio.play('land');if(event==='bump'){audio.play('bump');shake=Math.max(shake,.14);g.userData.bump=.18}if(event==='eliminated'&&!(phase==='result'&&!state.winner)){audio.play('eliminated');shake=.5}}}g.userData.target=p;g.visible=p.alive||p.y>-8}
-for(const t of tiles){let m=tileMeshes.get(t.id);if(!m){m=new THREE.Mesh(tileGeo,groundMaterial);m.position.set(t.x,-.6,t.z);const crack=new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-.7,.606,-.55),new THREE.Vector3(-.15,.606,-.12),new THREE.Vector3(-.15,.606,-.12),new THREE.Vector3(.05,.606,.22),new THREE.Vector3(.05,.606,.22),new THREE.Vector3(.7,.606,.6),new THREE.Vector3(.05,.606,.22),new THREE.Vector3(.5,.606,-.3)]),new THREE.LineBasicMaterial({color:'#663f2c'}));crack.visible=false;m.add(crack);m.userData.crack=crack;scene.add(m);tileMeshes.set(t.id,m)}m.userData.tile=t;m.userData.crack.visible=t.status==='warning';m.userData.warning=t.status==='warning';m.material=t.status==='warning'?(state.hazard?.kind==='quake'&&state.hazard.targets.includes(t.id)?tileQuake:tileWarn):groundMaterial;if(phase==='playing'&&t.status==='warning'&&!wasWarn.has(t.id)){wasWarn.add(t.id);audio.play('warning')}if(phase==='playing'&&t.status==='gone'&&!wasGone.has(t.id)){wasGone.add(t.id);audio.play('collapse');shake=.3}}
+for(const t of tiles){let m=tileMeshes.get(t.id);if(!m){m=new THREE.Mesh(tileGeo,groundMaterial);m.position.set(t.x,-.6,t.z);const crack=new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-.7,.606,-.55),new THREE.Vector3(-.15,.606,-.12),new THREE.Vector3(-.15,.606,-.12),new THREE.Vector3(.05,.606,.22),new THREE.Vector3(.05,.606,.22),new THREE.Vector3(.7,.606,.6),new THREE.Vector3(.05,.606,.22),new THREE.Vector3(.5,.606,-.3)]),new THREE.LineBasicMaterial({color:'#663f2c'}));crack.visible=false;m.add(crack);m.userData.crack=crack;
+const border=new THREE.LineSegments(warningEdge,outline);
+border.visible=false;
+m.add(border);
+m.userData.border=border;
+const cliff=new THREE.Mesh(shelf,rock);
+cliff.rotation.y=t.x*.72+t.z*.17;
+cliff.visible=false;
+m.add(cliff);
+m.userData.cliff=cliff;scene.add(m);tileMeshes.set(t.id,m)}m.userData.tile=t;m.userData.crack.visible=t.status==='warning';m.userData.warning=t.status==='warning';m.material=t.status==='warning'?(state.hazard?.kind==='quake'&&state.hazard.targets.includes(t.id)?tileQuake:tileWarn):groundMaterial;if(phase==='playing'&&t.status==='warning'&&!wasWarn.has(t.id)){wasWarn.add(t.id);audio.play('warning')}if(phase==='playing'&&t.status==='gone'&&!wasGone.has(t.id)){wasGone.add(t.id);audio.play('collapse');shake=.3}}
 const cue=drawHazards(state,avatars);
+if(phase==='playing'&&local?.alive){
+  const edge=state.zone-Math.hypot(local.x,local.z);
+  const warning=tiles.find(t=>t.status==='warning'&&Math.abs(local.x-t.x)<1&&Math.abs(local.z-t.z)<1);
+  const message=warning?'CRACK UNDER YOU · MOVE IN '+Math.max(0,Math.ceil(warning.deadline-state.elapsed))+'s':
+    edge<.65?'RING EDGE · MOVE INWARD':'';
+  if($('#danger').textContent!==message)$('#danger').textContent=message;
+}else if($('#danger').textContent)$('#danger').textContent='';
 const alert=$('#phase');
 alert.classList.toggle('urgent',phase==='playing'&&!!state.hazard);
 if(cue) $('#phase').textContent=local && !local.alive?'OUT · WATCHING '+(players.find(p=>p.id===watching)?.name||'')+' · '+cue:cue;
 
 }
-const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
+const systemMotion=matchMedia('(prefers-reduced-motion: reduce)');
+const motionSetting=document.createElement('label');
+motionSetting.className='motion-setting';
+motionSetting.innerHTML='<input id="lessMotion" type="checkbox"> Reduce motion';
+$('#quality').parentElement.after(motionSetting);
+const lessMotion=$('#lessMotion');
+const reducedMotion={get matches(){return systemMotion.matches||lessMotion.checked}};
+const applyMotion=()=>{
+  root.classList.toggle('calm',reducedMotion.matches);
+  if(reducedMotion.matches)shake=0;
+};
+systemMotion.addEventListener('change',applyMotion);
+$('#lessMotion').onchange=applyMotion;
+applyMotion();
+
 const keys={};let joy={x:0,y:0},jump=false;
 const stick=$('#stick');
-let pointer=null;
+let pointer=null,stickBounds;
 function resetStick(){
   joy={x:0,y:0};
+  const captured=pointer;
   pointer=null;
+  if(captured!==null&&stick.hasPointerCapture(captured))stick.releasePointerCapture(captured);
   stick.style.removeProperty('--dx');
   stick.style.removeProperty('--dy');
 }
@@ -415,17 +472,25 @@ addEventListener('keydown',e=>{
 });
 addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
 addEventListener('blur',resetInput);
+
 addEventListener('resize',resetInput);
+screen.orientation?.addEventListener('change',resetInput);
+addEventListener('pagehide',resetInput);
+$('#jump').addEventListener('click',e=>{
+  if(e.detail===0&&activePlayer())jump=true;
+});
 addEventListener('focusin',e=>{if(e.target.matches('button,input,textarea,select'))resetInput()});
 $('#jump').addEventListener('pointerdown',e=>{
   if(!activePlayer())return;
   e.preventDefault();
+  if(document.activeElement instanceof HTMLElement)document.activeElement.blur();
   e.currentTarget.setPointerCapture(e.pointerId);
   e.currentTarget.classList.add('pressed');
   jump=true;
 });
 function moveStick(e){
-  const r=stick.getBoundingClientRect();
+  if(!stickBounds)return;
+  const r=stickBounds;
   const x=e.clientX-r.left-r.width/2,y=e.clientY-r.top-r.height/2;
   const radius=r.width*.31;
   const scale=Math.max(radius,Math.hypot(x,y));
@@ -436,7 +501,9 @@ function moveStick(e){
 stick.addEventListener('pointerdown',e=>{
   if(!activePlayer()||pointer!==null)return;
   e.preventDefault();
+  if(document.activeElement instanceof HTMLElement)document.activeElement.blur();
   pointer=e.pointerId;
+  stickBounds=stick.getBoundingClientRect();
   stick.setPointerCapture(pointer);
   moveStick(e);
 });
@@ -471,18 +538,23 @@ let last=performance.now();
 function loop(now){
   requestAnimationFrame(loop);
   if(document.hidden){last=now;return}
-  const dt=Math.min(.1,(now-last)/1000);last=now;world.update(now/1000);effects.update(dt);const animating=state?.phase==='playing'||state?.phase==='result';
+  const dt=Math.min(.1,(now-last)/1000);last=now;world.update(reducedMotion.matches?0:now/1000);effects.update(dt);const animating=state?.phase==='playing'||state?.phase==='result';
 renderTime=animating?Math.max(renderTime,state.elapsed+(now-snapshotAt+clockSync.age(snapshotAt,state.stamp))/1000):0;
 const time=renderTime;
 for(const mesh of tileMeshes.values()){
   const tile=mesh.userData.tile;
-  const pose=collapse(tile.status,tile.deadline,time);
+  if(tile.status==='gone'&&!mesh.visible&&mesh.userData.splashed)continue;
+  const pose=collapse(tile.status,tile.deadline,time,mesh.userData.pose??={});
   mesh.visible=pose.visible;
+  mesh.userData.border.visible=pose.supported&&tile.status==='warning';
+  mesh.userData.cliff.visible=pose.visible&&!pose.supported;
   mesh.userData.crack.position.x=reducedMotion.matches?0:pose.shake;
   mesh.position.y=-.6-pose.depth;
   // Keep the playable top planar. Only the fracture tilts before support ends.
-  mesh.userData.crack.rotation.z=pose.tilt;
-  mesh.rotation.z=pose.supported?0:pose.tilt;
+  mesh.userData.crack.rotation.z=reducedMotion.matches?0:pose.tilt;
+  mesh.userData.crack.visible=pose.supported&&tile.status==='warning';
+  mesh.rotation.z=pose.supported||reducedMotion.matches?0:pose.tilt;
+  mesh.rotation.x=pose.supported||reducedMotion.matches?0:-pose.tilt*.45;
   if(!pose.supported){
     mesh.userData.crack.visible=false;
     mesh.position.y-=.2;
@@ -491,7 +563,7 @@ for(const mesh of tileMeshes.values()){
   if(pose.supported)mesh.userData.splashed=false;
   else if(!pose.visible&&!mesh.userData.splashed){
     mesh.userData.splashed=true;
-    if(clockSync.splash(tile.id,tile.deadline,time))effects.burst(tile.x,tile.z,time-tile.deadline-.45);
+    if(!reducedMotion.matches&&clockSync.splash(tile.id,tile.deadline,time))effects.burst(tile.x,tile.z,time-tile.deadline-.45);
   }
 }
 if(renderer&&quality.sample(dt))renderer.setPixelRatio(quality.dpr);

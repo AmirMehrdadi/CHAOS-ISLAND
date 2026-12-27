@@ -1,4 +1,4 @@
-import { escapePlan } from '../server/game.ts';
+import { escapePlan, leg, sweepActive } from '../server/game.ts';
 import { Game, STEP } from '../server/game.ts';
 
 // Solo uses the same fixed-step rules as an online room. Bots only submit inputs.
@@ -36,6 +36,26 @@ export function updateBots(game, bots, difficulty = 'Normal') {
   bots.forEach((id, index) => {
     const bot = game.players.get(id);
     if (!bot?.alive) return;
+    // On the last square, approach separate corners and jump before contact.
+    // Use ordinary input and the public sweep schedule for every difficulty.
+    if(game.elapsed>=195 && bot.grounded){
+      const center=game.tiles.find(tile=>tile.id==='0,0');
+      const lead=expert?2:skilled?3:easy?6:4;
+      const impact=game.elapsed+lead*STEP;
+      const angle=impact*(.65+impact/450);
+      const distance=Math.abs(bot.z*Math.cos(angle)-bot.x*Math.sin(angle));
+      if(center?.status==='solid'&&sweepActive(impact,game.hazard,game.nextEvent)&&distance<.28){
+        const heading=index*2*Math.PI/3+Math.floor(game.elapsed)*.35;
+        const refuge={...center,x:.58*Math.cos(heading),z:.58*Math.sin(heading)};
+        const dodge=leg(game,bot,refuge,true);
+        if(dodge){
+          plans.set(bot,{...dodge,tile:center,at:game.elapsed+STEP,index:1,
+            hazard:game.hazard,collapse:game.collapseClock});
+          game.input(id,dodge.input);
+          return;
+        }
+      }
+    }
     const previous=plans.get(bot);
     const command=previous?.commands[previous.index];
     if(command && previous.at===game.elapsed && previous.tile.status==='solid' &&
@@ -57,7 +77,15 @@ export function updateBots(game, bots, difficulty = 'Normal') {
     const x=radius*Math.cos(patrol),z=radius*Math.sin(patrol);
     const targets=game.tiles.filter(t=>t.status==='solid'&&Math.hypot(t.x-bot.x,t.z-bot.z)<=4.8);
     targets.sort((a,b)=>Math.hypot(a.x-x,a.z-z)-Math.hypot(b.x-x,b.z-z));
+    // Distinct approach points on the center tile reduce synchronized camping.
+    // Retain the original tile reference for warning invalidation.
+    const center=targets.find(t=>t.id==='0,0');
+    if(center&&game.elapsed>=180){
+      const angle=index*2*Math.PI/3+patrol*.25;
+      targets[targets.indexOf(center)]={...center,x:.56*Math.cos(angle),z:.56*Math.sin(angle)};
+    }
     const plan=escapePlan(game,bot,targets,bot.grounded&&danger);
+    if(plan&&plan.tile.id==='0,0')plan.tile=center;
     if(plan)plans.set(bot,{...plan,at:game.elapsed+STEP,index:1,hazard:game.hazard,collapse:game.collapseClock});
     game.input(id,plan?.input??{x:0,z:0,jump:false});
   });
