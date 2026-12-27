@@ -31,3 +31,29 @@ test('QA-09 minimum round trip clock survives delayed packets and repeated deadl
   clock.reset();
   assert.equal(clock.splash('a',4,4.5),true);
 });
+
+test('QA-11 protect the only stepping stone and reject an unannounced deadline crossing',()=>{
+  const game=new Game(()=>0);
+  const a=game.add('a','A');
+  a.x=8;a.z=0;
+  game.tiles=game.tiles.filter(t=>['4,0','2,0','0,0'].includes(t.id));
+  const stone=game.tiles.find(t=>t.id==='2,0');
+  game.warn(stone,3);
+  assert.equal(stone.status,'solid');
+  assert.equal(escapePlan(game,a,[stone],true)?.tile.id,stone.id);
+  game.nextEvent=.25;
+  assert.equal(escapePlan(game,a,[stone],true),null);
+});
+
+test('QA-11 future collapsing bridge cannot support a planned walking leg',async()=>{
+  const {leg}=await import('./game.ts');
+  const g=new Game();
+  g.elapsed=179.9;
+  g.zone=2.21;
+  g.bridge=0;
+  g.tiles=g.tiles.filter(t=>t.id==='1,0');
+  const a=g.add('runner','Runner');
+  a.x=0;a.z=0;
+  assert.equal(leg(g,a,g.tiles[0],false),null);
+});
+

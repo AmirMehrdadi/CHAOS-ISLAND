@@ -96,7 +96,10 @@ export class Game {
       }
       if(kind==='wind'||targets.length){
         this.hazard={kind,start:this.elapsed+4,direction,targets};
-        for(const tile of this.tiles) if(targets.includes(tile.id)) this.warn(tile,4);
+        for(const tile of this.tiles) if(targets.includes(tile.id)&&!this.warn(tile,4)){
+          targets.splice(targets.indexOf(tile.id),1);
+        }
+        if(kind!=='wind'&&!targets.length)this.hazard=null;
       }
       this.nextEvent=this.elapsed+22-Math.min(8,this.elapsed/25);
     }
@@ -214,7 +217,28 @@ export class Game {
     return Math.hypot(x,z)<=this.zone && ((!this.finalIslandCollapseStarted&&Math.abs(x-this.bridge)<=1.45&&Math.abs(z)<=.65) ||
       this.tiles.some(tile=>tile.status!=='gone'&&Math.abs(x-tile.x)<=1&&Math.abs(z-tile.z)<=1));
   }
-  warn(t:Tile,seconds:number,finalCollapse=false){if(this.isFinalPlatformTile(t)&&!finalCollapse)return;t.status='warning';t.deadline=this.elapsed+seconds}
+  warn(t:Tile,seconds:number,finalCollapse=false){
+    if(this.isFinalPlatformTile(t)&&!finalCollapse)return false;
+    const oldStatus=t.status,oldDeadline=t.deadline;
+    t.status='warning';
+    t.deadline=this.elapsed+seconds;
+    if(finalCollapse)return true;
+    // Test the cumulative batch, including previously warned footholds.
+    for(const player of this.players.values()){
+      if(!player.alive||!player.grounded||Math.hypot(player.x-t.x,player.z-t.z)>JUMP_HORIZONTAL_REACH+1.5)continue;
+      const under=this.tiles.find(tile=>tile.status!=='gone'&&
+        Math.abs(player.x-tile.x)<=1&&Math.abs(player.z-tile.z)<=1);
+      if(!under)continue;
+      const targets=this.tiles.filter(tile=>tile.status==='solid'&&
+        Math.hypot(tile.x-player.x,tile.z-player.z)<=JUMP_HORIZONTAL_REACH);
+      targets.sort((a,b)=>a.x*a.x+a.z*a.z-b.x*b.x-b.z*b.z);
+      if(escapePlan(this,player,targets,true))continue;
+      t.status=oldStatus;
+      t.deadline=oldDeadline;
+      return false;
+    }
+    return true;
+  }
   snapshot(){return {standings:this.standings,nextEvent:this.nextEvent,rotating:this.rotating,suddenDeath:this.suddenDeath,finalIslandCollapseStarted:this.finalIslandCollapseStarted,finalIslandIndex:this.finalIslandIndex,finalIslandExhausted:this.finalIslandExhausted,hazard:this.hazard,sweep:this.sweep,bridge:this.bridge,phase:this.phase,elapsed:this.elapsed,countdown:this.countdown,zone:this.zone,winner:this.winner,resultReason:this.resultReason,players:[...this.players.values()],tiles:this.tiles};}
 }
 
@@ -252,6 +276,8 @@ export function leg(game:Game,player:RouteStart,tile:Tile,jump:boolean,start=gam
   let launchX=player.x;
   for(let i=1;i<=18;i++){
     const time=start+i*STEP;
+    // Do not commit across an as-yet unknown change of wind or sweep.
+    if(game.nextEvent<173 && time>=game.nextEvent && game.nextEvent>game.elapsed)return null;
     const wind=game.hazard?.kind==='wind'&&time>=game.hazard.start&&time<game.hazard.start+3 ?
       game.hazard.direction*(1.4+time/160):0;
     const oldBridge=world.bridge;
