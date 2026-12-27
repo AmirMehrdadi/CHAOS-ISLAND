@@ -21,7 +21,7 @@ Choose Quick Play to start immediately, or Play Solo to pick a difficulty and op
 
 Use WASD or arrows to move, Space to jump and E to shove in the direction you face. Touch uses the stick, Jump and Shove. The orange arc commits for 350 ms. Jump or sidestep it. A cyan scarf signals brief protection after contact. Jump just off a ledge to recover. A shove can displace someone, but only the last survivor wins. Simultaneous falls, island exhaustion and time limits are separate draws.
 
-The first cracks warn at 1s, the cape at 6s, and seeded events begin at 12s. The offset bar applies pressure after 24s. At 95s (00:49 remaining), move toward the center. From 120s the outer ledges warn in five-second steps. The power bar warning begins at 135s, the center loses support at 144s, and the 150s fallback cannot award a winner. See [R14 evidence](docs/r14-quality-evidence.md) and [round parameters](src/round.js).
+**FRACTURE** starts with a four-second cue. At six seconds, cracks reach the starting lanes. Pick a bank and jump a fracture before support vanishes. The red bar starts after 24s. Jump before contact or step aside. A hit carries you through an arc. Steer against it to recover. Try the other bank when the next crossing warns. At 55s (00:41 left) approach the center. Outer warnings start at 72s. The power bar warns at 87s. The last center deadline is 96s and the fallback draw is 102s. An eliminated Solo player can retry the same difficulty in two seconds or keep watching. Online rematches still require the remaining players. See [R15 independent handoff](docs/r15-independent-handoff.md) and [round parameters](src/round.js).
 
 For a private local preview, run `ARENA_BIND=127.0.0.1 npm run server` and `node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5184 --strictPort` in separate terminals. Open http://127.0.0.1:5184/ in separate windows. Cross-device sessions need a separately authorized reachable endpoint.
 
@@ -38,7 +38,7 @@ Do not commit `.env` files or credentials. `.env.example` contains local example
 
 ## Deployment
 
-R14 is a draft PR for private review. Pull request checks do not publish Pages or authorize a production release. The instructions below are for separately authorized releases.
+R15 is a draft PR for private review. Pull request checks do not publish Pages or authorize a production release. The instructions below are for separately authorized releases.
 
 Deploy the server separately on a Node 22 host with WebSocket support, a public HTTPS/WSS endpoint, and a single long-running instance. For a container platform:
 
@@ -95,4 +95,4 @@ dependency review of the exact lockfile through the repository variable
 `REVIEWED_DEPENDENCY_LOCK_SHA256`. Missing or mismatched approval fails closed.
 This check verifies the recorded approval. Dependency analysis and periodic
 renewal of that approval require a separate reviewer. Run the existing
-`npm run qa:simulate` for the full seed matrix.
+`npm run qa:simulate` for the full seed matrix. For the two input blockers use `INPUT_SMOKE=1 SEED_COUNT=1 npm run qa:simulate`. For the ordinary-input audit sample use `node --import tsx server/r15-cohort.mjs`. Set `R15_CAPTURE` to an output folder only with a private test build that points to a loopback room server. This opt-in production smoke exercises local retry and duplicate-name online results.
