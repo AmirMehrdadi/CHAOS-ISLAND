@@ -1,6 +1,6 @@
 # CHAOS ISLAND
 
-A real-time, private-room island survival game for 2–6 people. Players move and jump across a collapsing island; the last survivor wins. Solo mode includes three AI opponents across four difficulty levels.
+A real-time, private-room island survival game for 2–6 people. Players move, jump and shove across a collapsing island; the last survivor wins. Solo mode includes three AI opponents across four difficulty levels.
 
 ## Local development
 
@@ -17,7 +17,13 @@ In another terminal:
 npm run dev
 ```
 
-Open the Vite URL in two or more browser windows. Enter a name, create a room, and share its six-character code. The host starts once at least two players have joined. Move with WASD or arrow keys and jump with Space, or use the on-screen joystick and jump button. After a round, all remaining players must select Rematch. To play on another device, use your computer's LAN address for Vite and set `VITE_SERVER_URL=ws://YOUR_LAN_IP:2567` before starting Vite; allow both ports through your firewall.
+Choose Quick Play to start immediately, or Play Solo to pick a difficulty and open the short guide. For friends, share the six-character room code or copy the invite URL. A loopback link works only on the same Mac. Each guest marks Ready, then the host starts. Rematch needs the remaining players. Leave Match returns to the menu.
+
+Use WASD or arrows to move, Space to jump and E to shove in the direction you face. Touch uses the stick, Jump and Shove. The orange arc commits for 350 ms. Jump or sidestep it. A cyan scarf signals brief protection after contact. Jump just off a ledge to recover. A shove can displace someone, but only the last survivor wins. Simultaneous falls, island exhaustion and time limits are separate draws.
+
+The first cracks warn at 1s, the cape at 6s, and seeded events begin at 12s. The offset bar applies pressure after 24s. At 95s (00:49 remaining), move toward the center. From 120s the outer ledges warn in five-second steps. The power bar warning begins at 135s, the center loses support at 144s, and the 150s fallback cannot award a winner. See [R14 evidence](docs/r14-quality-evidence.md) and [round parameters](src/round.js).
+
+For a private local preview, run `ARENA_BIND=127.0.0.1 npm run server` and `node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5184 --strictPort` in separate terminals. Open http://127.0.0.1:5184/ in separate windows. Cross-device sessions need a separately authorized reachable endpoint.
 
 ## Architecture
 
@@ -31,6 +37,8 @@ The TypeScript Colyseus server runs the simulation at 20 Hz. It validates and no
 Do not commit `.env` files or credentials. `.env.example` contains local examples.
 
 ## Deployment
+
+R14 is a draft PR for private review. Pull request checks do not publish Pages or authorize a production release. The instructions below are for separately authorized releases.
 
 Deploy the server separately on a Node 22 host with WebSocket support, a public HTTPS/WSS endpoint, and a single long-running instance. For a container platform:
 
@@ -58,11 +66,11 @@ npm run build
 node server/production-smoke.mjs
 ```
 
-Current limitations: the simulation is a fixed-step approximation without latency compensation or persistence; room codes are private invitations, not passwords. Players can deliberately share codes. The renderer uses simplified terrain and no asset streaming. Network and mobile performance should be tested on target devices and networks.
+Current limitations: the simulation is a fixed-step approximation with client prediction, authoritative replay and buffered remote presentation but no persistent accounts; room codes are private invitations, not passwords. Players can deliberately share codes. The renderer uses simplified terrain and no asset streaming. Network and mobile performance should be tested on target devices and networks.
 
 The multiplayer test starts a local server and opens real WebSocket connections, so it requires permission to listen on a loopback port. It covers room capacity, start, reconnection, an elimination, winner selection and a rematch.
 
-Seeded QA simulations run 100 rounds for each difficulty and each of four human strategies (idle, cautious, roamer and aggressive) against three movement-constrained bots. Run `npm run qa:simulate` to print last-survivor wins, score-based wins, true simultaneous draws, timeouts and controller activity separately. At 2:30, sudden death is announced and the safe zone contracts toward a reachable five-tile final island at the center. At 3:00, its four outer tiles warn and collapse one at a time, followed by the center tile; each warning gives players four seconds to move or jump. Final sweeps have a countdown and recovery windows. At 3:15 the power bar is announced. From 3:16.5 jump or dodge it to avoid a stronger shove. A last survivor wins, eliminations in the same simulation step remain a true draw, and the 4:00 timeout is also a draw. No grounded-time or other survival-score tiebreak is used.
+The original idle, cautious, roamer and aggressive controllers still run at all four difficulties. R14 adds a separate duelist that presses shove and jump via normal inputs. `npm run qa:simulate` emits JSON for 100 seeds per group, with times by seed, median, p95, phase and elimination counts, combat and draw classifications. No simulation is a human playtest.
 
 ## Production dependency review
 
@@ -74,13 +82,13 @@ Supply PORT in the server process environment. Vite reads .env files separately.
 
 ## Beta launch
 
-Deploy render.yaml as a Render Blueprint from main. The free instance sleeps when idle. For continuous availability use an existing always-on Docker host. Keep one replica. Open the assigned HTTPS origin and check for the island server response. Set the Pages Actions variable VITE_SERVER_URL to the same origin with wss:// and run the Pages workflow. Verify the public beta by copying a room invitation into a second browser, joining, selecting Ready and starting from the host. Check both results and vote for a rematch.
+For a separately authorized deployment, the existing Render Blueprint is render.yaml. The free instance sleeps when idle. For continuous availability use an existing always-on Docker host. Keep one replica. Open the assigned HTTPS origin and check for the island server response. Set the Pages Actions variable VITE_SERVER_URL to the same origin with wss:// and run the Pages workflow. Verify the public beta by copying a room invitation into a second browser, joining, selecting Ready and starting from the host. Check both results and vote for a rematch.
 
 ### Local release checks
 
 The production smoke uses Chrome and Playwright installed separately. Set
 `PLAYWRIGHT_PATH` to the absolute Playwright module directory. The test serves
-dist locally at 10 Mbps, blocks external requests and enters and exits Solo.
+dist locally at 10 Mbps, blocks external requests and enters Solo, checks a changing match clock and the first fracture cue, then exits. Set `R14_CAPTURE` to an output directory for the optional longer capture including orientation checks, results and rematch.
 The build job requires typecheck, all Node cases, the production build and this
 browser check before artifact upload. Release events also require independent
 dependency review of the exact lockfile through the repository variable
