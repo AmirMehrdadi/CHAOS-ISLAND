@@ -51,9 +51,9 @@ export function createWorld(scene) {
   // Each palm grows from a reef above the waterline outside playable support.
   const rockGeometry=new THREE.DodecahedronGeometry(1,0);
   const basalt=material('#405870'), coral=material('#ff8466');
-  for(let i=0;i<13;i++){
-    const angle=i*2.39996;
-    const radius=13.1+(i%4)*.85;
+  // Three clustered offshore reefs leave the foreground approaches clear.
+  const coast=[[-2.8,14],[-2.61,14.4],[-2.45,15.2],[-1.28,15],[-1.09,15.4],[-.44,14],[-.25,14.6],[.01,15.5]];
+  for(const [i,[angle,radius]] of coast.entries()){
     const reef=new THREE.Group();
     reef.position.set(Math.cos(angle)*radius,-.63,Math.sin(angle)*radius);
     reef.rotation.y=-angle;

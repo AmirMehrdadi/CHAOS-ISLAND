@@ -235,7 +235,7 @@ for (const difficulty of difficulties) {
 process.stdout.write(JSON.stringify({
   simulation: 'idle and imperfect active human-like strategies versus three original game bots',
   fixedStepHz: Math.round(1 / STEP),
-  maxRoundSeconds: 240,
+  maxRoundSeconds: 150,
   seedsPerDifficultyAndStrategy: seedCount,
   seedRange: [seedStart, seedStart + seedCount - 1],
   strategyDefinitions: {

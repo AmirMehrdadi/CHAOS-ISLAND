@@ -38,7 +38,7 @@ export function updateBots(game, bots, difficulty = 'Normal') {
     if (!bot?.alive) return;
     // On the last square, approach separate corners and jump before contact.
     // Use ordinary input and the public sweep schedule for every difficulty.
-    if(game.elapsed>=195 && bot.grounded){
+    if(game.elapsed>=135 && bot.grounded){
       const center=game.tiles.find(tile=>tile.id==='0,0');
       const lead=expert?2:skilled?3:easy?6:4;
       const impact=game.elapsed+lead*STEP;
@@ -53,6 +53,26 @@ export function updateBots(game, bots, difficulty = 'Normal') {
             hazard:game.hazard,collapse:game.collapseClock});
           game.input(id,dodge.input);
           return;
+        }
+      }
+    }
+    // Commit only when already facing a nearby rival. Jump to evade a visible tell.
+    if(bot.grounded&&game.elapsed>2){
+      const tickNow=Math.round(game.elapsed/STEP);
+      for(const rival of game.players.values()){
+        if(!rival.alive||rival===bot)continue;
+        const dx=rival.x-bot.x,dz=rival.z-bot.z;
+        const distance=Math.hypot(dx,dz);
+        if(distance>2.1)continue;
+        if(rival.shove.windup===(expert?3:skilled?4:5)&&!easy&&
+           dx*Math.sin(rival.shove.facing)+dz*Math.cos(rival.shove.facing)<-.68*distance){
+          plans.delete(bot);
+          game.input(id,{...bot.input,jump:true});
+          return;
+        }
+        if(!bot.shove.cooldown&&(tickNow+index*3)%(easy?24:skilled?8:14)===0&&
+           dx*Math.sin(bot.angle)+dz*Math.cos(bot.angle)>.75*distance){
+          game.input(id,{...bot.input,shove:true});
         }
       }
     }
@@ -80,7 +100,7 @@ export function updateBots(game, bots, difficulty = 'Normal') {
     // Distinct approach points on the center tile reduce synchronized camping.
     // Retain the original tile reference for warning invalidation.
     const center=targets.find(t=>t.id==='0,0');
-    if(center&&game.elapsed>=180){
+    if(center&&game.elapsed>=120){
       const angle=index*2*Math.PI/3+patrol*.25;
       targets[targets.indexOf(center)]={...center,x:.56*Math.cos(angle),z:.56*Math.sin(angle)};
     }

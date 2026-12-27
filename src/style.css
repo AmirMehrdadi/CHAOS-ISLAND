@@ -146,3 +146,33 @@ button,select,.field{min-height:44px}
   #game .bottom{justify-content:end}
   #game #danger:not(:empty){grid-column:1/-1}
 }
+
+#duel:empty{display:none}
+#game .stats #duel{color:#ffdc88;font-weight:900}
+#game .shove{background:#ff9851;color:#291c21;align-self:center;touch-action:none}
+#game .shove.cooling{background:#173f4c;color:#fff}
+#game .shove:active{box-shadow:inset 0 4px 10px #0006}
+#game .mobile-controls{align-items:center;gap:8px}
+#game .shove{margin-left:auto}
+@media(pointer:coarse),(max-width:700px){
+  #game .mobile-controls{left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right))}
+  #game .jump{width:clamp(54px,17vw,74px);height:clamp(54px,17vw,74px);align-self:center;font-size:12px}
+  #game .stick{width:clamp(80px,28vw,112px);height:clamp(80px,28vw,112px)}
+  #game .stick:after{width:36%;height:36%;left:32%;top:32%}
+  #game .stats{gap:3px}
+  #game .stats .pill{letter-spacing:0;font-size:10px;padding:4px}
+}
+@media(max-height:500px){
+  #game .stick{width:80px;height:80px}
+  #game .mobile-controls{bottom:max(8px,env(safe-area-inset-bottom))}
+  #game .hud{grid-template-columns:1fr 1fr}
+}
+
+#result.champion #resultTitle{background:linear-gradient(160deg,#fffed6,#ffc64f);background-clip:text;color:transparent}
+@media(prefers-reduced-motion:no-preference){
+  #result.champion #resultTitle{animation:raiseTrophy .55s ease-out both}
+  @keyframes raiseTrophy{from{transform:translateY(12px) scale(.9)}70%{transform:translateY(-3px) scale(1.035)}to{transform:none}}
+}
+@media(forced-colors:active){#result.champion #resultTitle{color:CanvasText}}
+#game #duel{white-space:nowrap;pointer-events:none}
+#game .mobile-controls .shove{pointer-events:auto}

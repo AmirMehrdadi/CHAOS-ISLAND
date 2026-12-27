@@ -80,6 +80,8 @@ class IslandRoom extends Room {
     const player=this.game.players.get(client.sessionId);
     if(!player)return;
     player.connected=false;
+    player.shove.windup=0;
+    player.shove.queued=false;
     player.ready=false;
     player.input={x:0,z:0,jump:false};
     // Colyseus 0.17 calls onLeave after the reservation expires.

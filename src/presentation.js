@@ -19,16 +19,30 @@ export function standings(players,elapsed){
 }
 
 // Clip tile and deck fragments at the same world-space radius as player support.
-export function clipGround(material,radius){
+export function clipGround(material,radius,turf=false){
+  // Continuous world coordinates bridge solid tile seams. Warning surfaces keep
+  // their own high contrast paint, and the same radial discard applies to both.
+  const coastline=turf?`
+    vec2 uvIsland=groundXZ;
+    float grove=sin(uvIsland.x*1.17+sin(uvIsland.y*1.9))+
+                cos(uvIsland.y*1.3+uvIsland.x*.65);
+    float grain=fract(sin(dot(floor(uvIsland*9.),vec2(12.9898,78.233)))*43758.545);
+    float inlet=sin(uvIsland.x*2.7+uvIsland.y)*.19+grove*.27+grain*.14;
+    float shore=smoothstep(-1.6,-.38,length(uvIsland)-safeRadius+inlet);
+    vec3 canopy=mix(vec3(.29,.64,.20),vec3(.69,.94,.32),smoothstep(-1.5,1.8,grove));
+    vec3 beach=mix(vec3(.94,.65,.26),vec3(1.,.86,.52),grain);
+    if(vIslandTop>.5)diffuseColor.rgb=mix(canopy*(.9+.11*grain),beach,shore);
+  `:'';
+  material.customProgramCacheKey=()=>turf?'tropical-ground':'clipped-support';
   material.onBeforeCompile=shader=>{
     shader.uniforms.safeRadius=radius;
-    shader.vertexShader='varying vec2 groundXZ;\n'+shader.vertexShader.replace(
+    shader.vertexShader='varying float vIslandTop; varying vec2 groundXZ;\n'+shader.vertexShader.replace(
       '#include <begin_vertex>',
-      '#include <begin_vertex>\n groundXZ=(modelMatrix*vec4(position,1.0)).xz;'
+      '#include <begin_vertex>\n vIslandTop=normal.y; groundXZ=(modelMatrix*vec4(position,1.0)).xz;'
     );
-    shader.fragmentShader='varying vec2 groundXZ; uniform float safeRadius;\n'+shader.fragmentShader.replace(
+    shader.fragmentShader='varying float vIslandTop; varying vec2 groundXZ; uniform float safeRadius;\n'+shader.fragmentShader.replace(
       '#include <color_fragment>',
-      '#include <color_fragment>\n if(length(groundXZ)>safeRadius) discard;'
+      '#include <color_fragment>\n if(length(groundXZ)>safeRadius) discard;'+coastline
     );
   };
 }

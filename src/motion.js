@@ -57,7 +57,7 @@ export class Motion {
     movePlayer(p,{
       tiles:s.tiles,at:t,
       bridge:3*Math.sin(t*.65),zone:getSafeZoneRadius(t),
-      sweep:t*(.65+t/450),rotating:sweepActive(t,s.hazard,s.nextEvent),finalIslandCollapseStarted:t>=180
+      sweep:t*(.65+t/450),rotating:sweepActive(t,s.hazard,s.nextEvent),finalIslandCollapseStarted:t>=120
     },oldBridge,wind);
   }
 

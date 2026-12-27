@@ -1,13 +1,20 @@
 export const STEP = 1 / 20;
-export const SUDDEN_DEATH_START = 150;
+export const SUDDEN_DEATH_START = 95;
 export const FINAL_ZONE_RADIUS = 2.2;
 export const FINAL_PLATFORM_RADIUS = 2.01;
 export const JUMP_HORIZONTAL_REACH = 4.8;
 export function getSafeZoneRadius(elapsed:number) {
-  return elapsed < 180 ? Math.max(FINAL_ZONE_RADIUS,11-8.8*elapsed/180) : FINAL_ZONE_RADIUS;
+  return elapsed < 120 ? Math.max(FINAL_ZONE_RADIUS,11-8.8*elapsed/120) : FINAL_ZONE_RADIUS;
 }
 export const COLORS = ['#ff765e','#f4c95d','#68d6cb','#b69aff','#ff8fc5','#a8e36a'];
-export type Player = { fallCause?:string; ack:number; reason:string; id:string; name:string; color:string; x:number; y:number; z:number; vy:number; angle:number; alive:boolean; connected:boolean; grounded:boolean; eliminatedAt:number; coyoteTime:number; jumpBuffer:number; coyoteJump:boolean; jumpSeq:number; bumpCooldown:number; bumpSeq:number; input:{x:number; z:number; jump:boolean}; ready:boolean };
+type Shove = {
+  windup:number; cooldown:number; facing:number; guard:number;
+  dx:number; dz:number; hit:number; queued:boolean;
+};
+function freshShove():Shove {
+  return {windup:0,cooldown:0,facing:0,guard:0,dx:0,dz:0,hit:0,queued:false};
+}
+export type Player = { shove:Shove; fallCause?:string; ack:number; reason:string; id:string; name:string; color:string; x:number; y:number; z:number; vy:number; angle:number; alive:boolean; connected:boolean; grounded:boolean; eliminatedAt:number; coyoteTime:number; jumpBuffer:number; coyoteJump:boolean; jumpSeq:number; bumpCooldown:number; bumpSeq:number; input:{x:number; z:number; jump:boolean}; ready:boolean };
 export type Tile = { id:string; x:number; z:number; status:'solid'|'warning'|'gone'; deadline:number };
 export type HazardKind = 'wave'|'rocks'|'wind'|'quake';
 export type Phase = 'lobby'|'countdown'|'playing'|'result';
@@ -21,7 +28,7 @@ export function movePlayer(p:Player,world:Surface,oldBridge:number,gust:number,d
     const input=p.input;if(!p.grounded)p.coyoteTime=Math.max(0,p.coyoteTime-dt);else p.coyoteTime=.12;p.coyoteJump=false;p.x+=(input.x*6+gust*(p.grounded?1:1.35))*dt;p.z+=input.z*6*dt;if(input.x||input.z)p.angle=Math.atan2(input.x,input.z);const wantsJump=input.jump||p.jumpBuffer>0;if(wantsJump&&(p.grounded||p.coyoteTime>0)){p.coyoteJump=!p.grounded;p.jumpSeq++;p.vy=gust?6.8:7.5;p.grounded=false;p.coyoteTime=0;p.jumpBuffer=0}else if(p.jumpBuffer>0)p.jumpBuffer=Math.max(0,p.jumpBuffer-dt);input.jump=false;p.vy-=18*dt;const previous=p.y;p.y+=p.vy*dt;const along=p.x*Math.cos(world.sweep)+p.z*Math.sin(world.sweep);
     const across=p.z*Math.cos(world.sweep)-p.x*Math.sin(world.sweep);
     if(world.rotating && Math.abs(along)<Math.min(5,world.zone) && Math.abs(across)<.24 && p.grounded && previous===0){
-      const push=world.at!==undefined&&world.at>=195?1.65:.55;
+      const push=world.at!==undefined&&world.at>=135?1.65:.55;
       p.x-=Math.sin(world.sweep)*push;
       p.z+=Math.cos(world.sweep)*push;
       // Start above the surface so the next descending crossing can land.
@@ -35,7 +42,7 @@ export class Game {
   standings:Player[]=[];
   departed:Player[]=[];
   players = new Map<string,Player>(); tiles:Tile[] = []; phase:Phase='lobby'; elapsed=0; countdown=0; zone=11; winner=''; resultReason=''; collapseClock=0;
-  finalIslandOrder:string[]=[]; finalIslandIndex=0; finalIslandNextWarning=180; finalIslandCollapseStarted=false; finalIslandExhausted=false;
+  finalIslandOrder:string[]=[]; finalIslandIndex=0; finalIslandNextWarning=120; finalIslandCollapseStarted=false; finalIslandExhausted=false;
   get suddenDeath(){return this.elapsed>=SUDDEN_DEATH_START;}
   isFinalPlatformTile(tile:Tile){return Math.hypot(tile.x,tile.z)<=FINAL_PLATFORM_RADIUS;}
   reachableTilesFrom(x:number,z:number,maxDistance=JUMP_HORIZONTAL_REACH){
@@ -53,11 +60,14 @@ export class Game {
   bridge=0;
   constructor(private random = Math.random) { this.resetTiles(); }
   resetTiles() { this.tiles=[]; for(let x=-5;x<=5;x++) for(let z=-5;z<=5;z++) if(Math.hypot(x*2,z*2)<11) this.tiles.push({id:`${x},${z}`,x:x*2,z:z*2,status:'solid',deadline:0}); }
-  add(id:string,name:string) { const used=new Set([...this.players.values()].map(p=>p.color)); const color=COLORS.find(c=>!used.has(c))!; const i=COLORS.indexOf(color); const p:Player={ack:0,reason:"",id,name,color,x:Math.cos(i*Math.PI/3)*3,y:0,z:Math.sin(i*Math.PI/3)*3,vy:0,angle:0,alive:true,connected:true,grounded:true,eliminatedAt:-1,coyoteTime:.12,jumpBuffer:0,coyoteJump:false,jumpSeq:0,bumpCooldown:0,bumpSeq:0,input:{x:0,z:0,jump:false},ready:false}; this.players.set(id,p); return p; }
-  begin() { const rematch=this.phase==="result"; this.standings=[];this.departed=[];this.hazard=null;this.nextEvent=12;this.sweep=this.bridge=0; this.resetTiles(); this.elapsed=0; this.zone=11; this.winner=''; this.resultReason=''; this.collapseClock=0; this.finalIslandOrder=[];this.finalIslandIndex=0;this.finalIslandNextWarning=180;this.finalIslandCollapseStarted=false;this.finalIslandExhausted=false; let i=0; for(const p of this.players.values()) { p.x=Math.cos(i*Math.PI/3)*3;p.z=Math.sin(i*Math.PI/3)*3;p.y=0;p.vy=0;p.alive=true;p.grounded=true;p.fallCause='';p.ack=0;p.reason="";p.eliminatedAt=-1;p.coyoteTime=.12;p.jumpBuffer=0;p.coyoteJump=false;p.jumpSeq=0;p.bumpCooldown=0;p.bumpSeq=0;p.ready=false;p.input={x:0,z:0,jump:false};i++; } this.phase='countdown';this.countdown=rematch?3:5; }
+  add(id:string,name:string) { const used=new Set([...this.players.values()].map(p=>p.color)); const color=COLORS.find(c=>!used.has(c))!; const i=COLORS.indexOf(color); const p:Player={shove:freshShove(),ack:0,reason:"",id,name,color,x:Math.cos(i*Math.PI/3)*3,y:0,z:Math.sin(i*Math.PI/3)*3,vy:0,angle:0,alive:true,connected:true,grounded:true,eliminatedAt:-1,coyoteTime:.12,jumpBuffer:0,coyoteJump:false,jumpSeq:0,bumpCooldown:0,bumpSeq:0,input:{x:0,z:0,jump:false},ready:false}; this.players.set(id,p); return p; }
+  begin() { const rematch=this.phase==="result"; this.standings=[];this.departed=[];this.hazard=null;this.nextEvent=12;this.sweep=this.bridge=0; this.resetTiles(); this.elapsed=0; this.zone=11; this.winner=''; this.resultReason=''; this.collapseClock=0; this.finalIslandOrder=[];this.finalIslandIndex=0;this.finalIslandNextWarning=120;this.finalIslandCollapseStarted=false;this.finalIslandExhausted=false; let i=0; for(const p of this.players.values()) { p.x=Math.cos(i*Math.PI/3)*3;p.z=Math.sin(i*Math.PI/3)*3;p.y=0;p.vy=0;p.alive=true;p.grounded=true;p.fallCause='';p.ack=0;p.shove=freshShove();p.reason="";p.eliminatedAt=-1;p.coyoteTime=.12;p.jumpBuffer=0;p.coyoteJump=false;p.jumpSeq=0;p.bumpCooldown=0;p.bumpSeq=0;p.ready=false;p.input={x:0,z:0,jump:false};i++; } this.phase='countdown';this.countdown=rematch?2:3; }
   input(id:string, raw:unknown) { const p=this.players.get(id); if(!p||!raw||typeof raw!=='object') return; const v=raw as Record<string,unknown>; if(typeof v.x!=='number'||typeof v.z!=='number'||!Number.isFinite(v.x)||!Number.isFinite(v.z)||typeof v.jump!=='boolean') return; if(v.seq!==undefined){
       if(typeof v.seq!=='number'||!Number.isSafeInteger(v.seq)||v.seq<=p.ack)return;
       p.ack=v.seq;
+    }
+    if(v.shove===true&&this.phase==='playing'&&p.connected&&p.alive&&p.grounded&&p.shove.cooldown===0){
+      p.shove.queued=true;
     }
     let x=Math.max(-1,Math.min(1,v.x)), z=Math.max(-1,Math.min(1,v.z)); const n=Math.hypot(x,z); if(n>1){x/=n;z/=n} p.input={x,z,jump:p.input.jump||v.jump};if(v.jump)p.jumpBuffer=Math.max(p.jumpBuffer,.12); }
   get at(){return this.elapsed}
@@ -65,7 +75,7 @@ export class Game {
   hazards() {
     this.sweep=this.elapsed*(.65+this.elapsed/450);
     this.bridge=3*Math.sin(this.elapsed*.65);
-    if(this.elapsed>=this.nextEvent && this.elapsed<173){
+    if(this.elapsed>=this.nextEvent && this.elapsed<113){
       if(this.nextEvent===12){
         const offset=Math.floor(this.random()*1000003)%4;
         this.order=['wave','rocks','wind','quake'];
@@ -103,18 +113,18 @@ export class Game {
         }
         if(kind!=='wind'&&!targets.length)this.hazard=null;
       }
-      this.nextEvent=this.elapsed+22-Math.min(8,this.elapsed/25);
+      this.nextEvent=this.elapsed+15-Math.min(6,this.elapsed/18);
     }
     if(this.hazard && this.elapsed>=this.hazard.start+3) this.hazard=null;
   }
   updateFinalIsland() {
-    if(this.elapsed<180)return;
+    if(this.elapsed<120)return;
     if(!this.finalIslandCollapseStarted){
       const outer=['-1,0','1,0','0,-1','0,1'];
       for(let i=outer.length-1;i>0;i--){const j=Math.floor(this.random()*(i+1));[outer[i],outer[j]]=[outer[j],outer[i]];}
       this.finalIslandOrder=[...outer,'0,0'];
       this.finalIslandCollapseStarted=true;
-      this.finalIslandNextWarning=180;
+      this.finalIslandNextWarning=120;
     }
     if(this.finalIslandIndex<this.finalIslandOrder.length&&this.elapsed>=this.finalIslandNextWarning){
       const tile=this.tiles.find(t=>t.id===this.finalIslandOrder[this.finalIslandIndex]);
@@ -125,7 +135,7 @@ export class Game {
   }
   tick(dt=STEP) { if(this.phase==='countdown'){this.countdown-=dt;if(this.countdown<=0)this.phase='playing';return} if(this.phase!=='playing')return; const oldBridge=this.bridge; this.elapsed+=dt; this.zone=getSafeZoneRadius(this.elapsed);
     // Give each quadrant an early, four-second escape cue before the first event.
-    if(this.elapsed-dt<2 && this.elapsed>=2 && this.nextEvent===12){
+    if(this.elapsed-dt<1 && this.elapsed>=1 && this.nextEvent===12){
       for(const tile of this.tiles){
         if(tile.status==='solid'&&Math.abs(tile.x)===4&&Math.abs(tile.z)===4){
           this.warn(tile,4);
@@ -135,7 +145,7 @@ export class Game {
     this.hazards();
     this.updateFinalIsland();
     const gust=this.hazard?.kind==='wind'&&this.elapsed>=this.hazard.start ? this.hazard.direction*(1.4+this.elapsed/160) : 0;
-    this.collapseClock-=dt; if(!this.hazard&&this.nextEvent-this.elapsed>5&&this.elapsed>15&&this.collapseClock<=0){const candidates=this.tiles.filter(t=>t.status==='solid'&&!this.isFinalPlatformTile(t)&&Math.hypot(t.x,t.z)>2.5);if(candidates.length){const t=candidates[Math.floor(this.random()*candidates.length)];this.warn(t,3);for(const n of this.tiles) if(n.status==='solid'&&!this.isFinalPlatformTile(n)&&Math.hypot(n.x-t.x,n.z-t.z)<2.1&&this.random()<.3)this.warn(n,4.5)}this.collapseClock=Math.max(1.5,5-this.elapsed/55)}
+    this.collapseClock-=dt; if(!this.hazard&&this.nextEvent-this.elapsed>5&&this.elapsed>10&&this.collapseClock<=0){const candidates=this.tiles.filter(t=>t.status==='solid'&&!this.isFinalPlatformTile(t)&&Math.hypot(t.x,t.z)>2.5);if(candidates.length){const t=candidates[Math.floor(this.random()*candidates.length)];this.warn(t,3);for(const n of this.tiles) if(n.status==='solid'&&!this.isFinalPlatformTile(n)&&Math.hypot(n.x-t.x,n.z-t.z)<2.1&&this.random()<.3)this.warn(n,4.5)}this.collapseClock=Math.max(1.5,5-this.elapsed/38)}
     for(const t of this.tiles) if(t.status==='warning'&&this.elapsed+1e-8>=t.deadline){t.status='gone';if(t.id==='0,0'&&this.finalIslandCollapseStarted)this.finalIslandExhausted=true;}
     let falls=0;
     for(const p of this.players.values()) {if(!p.alive)continue;// Only carry grounded riders over holes. Solid ground takes precedence.
@@ -151,6 +161,7 @@ export class Game {
     p.bumpCooldown=Math.max(0,p.bumpCooldown-dt);
     }
     const alive=[...this.players.values()].filter(p=>p.alive);
+    this.resolveShoves(alive);
     this.contacts(alive);
     if(!alive.length)this.finish(falls>=2?'simultaneous_draw':'abandoned');
     else if(alive.length===1)this.finish('last_survivor',alive[0].id);
@@ -161,7 +172,61 @@ export class Game {
         player.eliminatedAt=this.elapsed;
       }
       this.finish('arena_exhaustion_draw');
-    }else if(this.elapsed>=240)this.finish('timeout_draw');
+    }else if(this.elapsed>=150)this.finish('timeout_draw');
+  }
+  private resolveShoves(alive:Player[]){
+    // Collect strikes before applying any impulses. Movement and jump resolve first.
+    const strikes:Player[]=[];
+    for(const player of alive){
+      const action=player.shove;
+      action.cooldown=Math.max(0,action.cooldown-STEP);
+      action.guard=Math.max(0,action.guard-STEP);
+      if(!player.connected||!player.grounded){
+        action.windup=0;
+      }else if(action.queued&&action.cooldown===0){
+        action.facing=player.angle;
+        action.windup=7;
+        action.cooldown=2.6;
+      }else if(action.windup>0&&--action.windup===0){
+        strikes.push(player);
+      }
+      action.queued=false;
+    }
+    for(const target of alive){
+      const action=target.shove;
+      if(action.guard===0&&target.grounded){
+        let x=0,z=0;
+        for(const attacker of strikes){
+          if(target===attacker)continue;
+          const dx=target.x-attacker.x,dz=target.z-attacker.z;
+          const distance=Math.hypot(dx,dz);
+          if(distance>2.25||distance<.001)continue;
+          const angle=attacker.shove.facing;
+          if(dx*Math.sin(angle)+dz*Math.cos(angle)<distance*.68)continue;
+          x+=dx/distance;
+          z+=dz/distance;
+        }
+        const length=Math.hypot(x,z);
+        if(length>.001){
+          const strength=.28/Math.max(1,length);
+          action.dx=x*strength;
+          action.dz=z*strength;
+          action.hit++;
+          action.guard=1.35;
+        }
+      }
+    }
+    // Four short, steerable steps. Jumping cancels residual drift.
+    for(const p of alive){
+      const action=p.shove;
+      if(!p.grounded||action.guard<1.2-1e-8){
+        action.dx=action.dz=0;
+        continue;
+      }
+      p.x+=action.dx;
+      p.z+=action.dz;
+      if(!this.hasSupport(p.x,p.z))p.grounded=false;
+    }
   }
   leave(id:string){
     const player=this.players.get(id);
@@ -263,14 +328,14 @@ function safe(game:Game,tile:Tile,time:number) {
   if(tile.status!=='solid'||(tile.deadline && tile.deadline<=time)) return false;
   if(Math.hypot(tile.x,tile.z)>Math.min(game.zone,getSafeZoneRadius(time))) return false;
   const index=game.finalIslandOrder.indexOf(tile.id);
-  if(index>=0 && time>=184+5*index) return false;
-  if(index<0 && time>=184 && game.isFinalPlatformTile(tile) && tile.id!=='0,0') return false;
-  return tile.id!=='0,0'||time<204;
+  if(index>=0 && time>=124+5*index) return false;
+  if(index<0 && time>=124 && game.isFinalPlatformTile(tile) && tile.id!=='0,0') return false;
+  return tile.id!=='0,0'||time<144;
 }
 
 export function sweepActive(time:number,hazard:Game['hazard'],nextEvent:number){
-  if(time>=196.5)return true;
-  if(time>=180)return (time-180)%5>=1.5 && (time-180)%5<3.5;
+  if(time>=136.5)return true;
+  if(time>=120)return (time-120)%5>=1.5 && (time-120)%5<3.5;
   return time>24 && (!hazard||time>=hazard.start+3) && time<nextEvent-1;
 }
 
@@ -293,7 +358,7 @@ export function leg(game:Game,player:RouteStart,tile:Tile,jump:boolean,start=gam
   for(let i=1;i<=18;i++){
     const time=start+i*STEP;
     // Do not commit across an as-yet unknown change of wind or sweep.
-    if(game.nextEvent<173 && time>=game.nextEvent && game.nextEvent>game.elapsed)return null;
+    if(game.nextEvent<113 && time>=game.nextEvent && game.nextEvent>game.elapsed)return null;
     const wind=game.hazard?.kind==='wind'&&time>=game.hazard.start&&time<game.hazard.start+3 ?
       game.hazard.direction*(1.4+time/160):0;
     const oldBridge=world.bridge;
@@ -302,7 +367,7 @@ export function leg(game:Game,player:RouteStart,tile:Tile,jump:boolean,start=gam
     world.zone=Math.min(game.zone,getSafeZoneRadius(time));
     world.sweep=time*(.65+time/450);
     world.rotating=sweepActive(time,game.hazard,game.nextEvent);
-    world.finalIslandCollapseStarted=time>=180||game.finalIslandCollapseStarted;
+    world.finalIslandCollapseStarted=time>=120||game.finalIslandCollapseStarted;
     const vx=((tile.x-body.x)/STEP-wind*(body.grounded?1:1.35))/6;
     const vz=(tile.z-body.z)/STEP/6;
     const scale=Math.max(1,Math.hypot(vx,vz));

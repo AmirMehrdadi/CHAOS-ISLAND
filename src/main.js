@@ -26,7 +26,7 @@ import { createAudio } from './audio.js';
 import { createWorld, createCollapseEffects } from './world.js';
 
 const root=document.querySelector('#game');
-root.innerHTML=`<div id="count" class="hidden"></div><div class="hud"><div id="danger" role="alert"></div><div class="top"><div><div class="brand">CHAOS<span> ISLAND</span></div><div class="eyebrow">LAST ONE STANDING</div></div><div class="stats"><output class="pill" hidden id="ping"></output><button class="pill sound" id="mute" aria-pressed="false">SOUND ON</button><div class="pill">SURVIVORS <b id="survivors">0</b></div><div class="pill">TIME <b id="clock">04:00</b></div></div></div><div class="bottom"><div><div class="status" id="phase" role="status" aria-atomic="true">FIND YOUR FRIENDS</div><div class="hint">WASD / ARROWS to move · SPACE to jump<br>Jump just after an edge to recover. At 2:30, reach the center.</div></div><select aria-label="Watch survivor" id="watch" style="pointer-events:auto" class="pill hidden"></select><div class="pill" id="roomlabel">PRIVATE ROOM</div><button class="pill sound hidden" id="leave" type="button">LEAVE MATCH</button></div></div>
+root.innerHTML=`<div id="count" class="hidden"></div><div class="hud"><div id="danger" role="alert"></div><div class="top"><div><div class="brand">CHAOS<span> ISLAND</span></div><div class="eyebrow">LAST ONE STANDING</div></div><div class="stats"><span class="pill" id="duel"></span><output class="pill" hidden id="ping"></output><button class="pill sound" id="mute" aria-pressed="false">SOUND ON</button><div class="pill">SURVIVORS <b id="survivors">0</b></div><div class="pill">TIME <b id="clock">02:24</b></div></div></div><div class="bottom"><div><div class="status" id="phase" role="status" aria-atomic="true">FIND YOUR FRIENDS</div><div class="hint">WASD / ARROWS to move · SPACE jump · E shove<br>Jump just after an edge to recover. At 1:35, reach the center.</div></div><select aria-label="Watch survivor" id="watch" style="pointer-events:auto" class="pill hidden"></select><div class="pill" id="roomlabel">PRIVATE ROOM</div><button class="pill sound hidden" id="leave" type="button">LEAVE MATCH</button></div></div>
 <div class="panel" id="lobby">
 <div class="eyebrow">LAST ONE STANDING</div><h1>CHAOS<br><em>ISLAND</em></h1>
 <p>Move inside the ring. Jump the red bar. Leave cracked ground before it sinks.</p>
@@ -50,7 +50,7 @@ root.innerHTML=`<div id="count" class="hidden"></div><div class="hud"><div id="d
 <button class="btn secondary" id="join">JOIN ROOM</button><div class="eyebrow">PRIVATE ROOMS · 2–6 PLAYERS</div></div>
 <button class="btn secondary hidden" id="back">BACK</button></div><p id="error" role="alert"></p></div>
 <div class="panel hidden" id="waiting"><div class="eyebrow" id="waitingLabel">PRIVATE ROOM</div><h1 id="code">------</h1><p id="shareHint">Share this code with friends.</p><button class="btn secondary" id="copyInvite">COPY INVITE LINK</button><output id="inviteFeedback"></output><p id="roster"></p><button class="btn hidden" id="ready">READY</button><button class="btn" id="start">START GAME</button><p id="waitingStatus">Waiting for at least 2 players</p></div>
-<div class="panel hidden" id="result"><div class="eyebrow">ROUND COMPLETE</div><h1 id="resultTitle" aria-live="polite"></h1><p id="resultText"></p><ol id="standings" style="list-style:none;padding:0"></ol><button class="btn" id="again">REMATCH</button><p id="readyStatus"></p></div><div class="mobile-controls hidden" id="controls"><div class="stick" id="stick" role="group" aria-label="Movement joystick"></div><button class="jump" id="jump" aria-label="Jump">JUMP</button></div>`;
+<div class="panel hidden" id="result"><div class="eyebrow">ROUND COMPLETE</div><h1 id="resultTitle" aria-live="polite"></h1><p id="resultText"></p><ol id="standings" style="list-style:none;padding:0"></ol><button class="btn" id="again">REMATCH</button><p id="readyStatus"></p></div><div class="mobile-controls hidden" id="controls"><div class="stick" id="stick" role="group" aria-label="Movement joystick"></div><button type="button" class="jump shove" id="shove" aria-label="Shove">SHOVE</button><button class="jump" id="jump" aria-label="Jump">JUMP</button></div>`;
 const $=s=>document.querySelector(s), show=(s,on)=>$(s).classList.toggle('hidden',!on);
 root.tabIndex=-1;
 root.setAttribute('aria-label','Chaos Island arena');
@@ -93,24 +93,70 @@ const safeRadius={value:11};
 const groundMaterial=mat('#ffffff');
 groundMaterial.vertexColors=true;
 const colors=[];
+// Cut only the submerged side of each block. The top still spans exactly 2×2.
+const ledge=tileGeo.attributes.position;
+for(let i=0;i<ledge.count;i++){
+  if(ledge.getY(i)>=0)continue;
+  const x=ledge.getX(i),z=ledge.getZ(i);
+  ledge.setXYZ(i,x*(.81+.12*z),-.75+.16*x*z,z*(.82-.1*x));
+}
+tileGeo.computeVertexNormals();
 const normals=tileGeo.getAttribute('normal');
 for(let i=0;i<normals.count;i++){
   const vertex=tileGeo.attributes.position;
-  const top=normals.getY(i)===1;
+  const top=normals.getY(i)>.99;
   const color=top?grass.color.clone():vertex.getY(i)>0?sand.color:rock.color;
   if(top)color.multiplyScalar(1+vertex.getX(i)*.055-vertex.getZ(i)*.04);
   colors.push(color.r,color.g,color.b);
 }
 tileGeo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
-for(const material of [groundMaterial,tileWarn,tileQuake])clipGround(material,safeRadius);
+for(const material of [groundMaterial,tileWarn,tileQuake])clipGround(material,safeRadius,material===groundMaterial);
 // Shared irregular undercut below the square collision surface.
-const shelf=new THREE.CylinderGeometry(.94,.54,1.05,7,1);
+const shelf=new THREE.CylinderGeometry(1,.52,1.2,9,2);
+const strata=shelf.attributes.position;
+for(let i=0;i<strata.count;i++){
+  const factor=.86+.13*Math.sin(strata.getX(i)*7+strata.getZ(i)*4+strata.getY(i)*3);
+  strata.setX(i,strata.getX(i)*factor);
+  strata.setZ(i,strata.getZ(i)*factor);
+}
+shelf.computeVertexNormals();
 shelf.translate(0,-1.03,0);
 const warningEdge=new THREE.EdgesGeometry(tileGeo);
 const outline=new THREE.LineBasicMaterial({color:'#fff4c4'});
 const ring=new THREE.Mesh(new THREE.TorusGeometry(11,.09,8,100),new THREE.MeshBasicMaterial({color:'#d7fa82'}));ring.rotation.x=Math.PI/2;ring.position.y=.1;scene.add(ring);
 const finalIslandRing=new THREE.Mesh(new THREE.TorusGeometry(2.05,.075,8,64),new THREE.MeshBasicMaterial({color:'#ffbd62',transparent:true,opacity:.95}));finalIslandRing.rotation.x=Math.PI/2;finalIslandRing.position.y=.14;finalIslandRing.visible=false;scene.add(finalIslandRing);
 const bodyGeometry=new THREE.SphereGeometry(1,12,8);
+// Shared leaf clusters sit within the square that carries them. Their bases
+// follow the fracture and the plants disappear with that support.
+const herbGeo=new THREE.ConeGeometry(.15,.55,5);
+herbGeo.translate(0,.27,0);
+const grove=new THREE.InstancedMesh(herbGeo,leaf,180);
+grove.frustumCulled=false;
+grove.count=0;
+scene.add(grove);
+const sprig=new THREE.Object3D();
+
+function dressIsland(tiles,zone){
+  let count=0;
+  for(const tile of tiles){
+    if(tile.status!=='solid'||Math.hypot(tile.x,tile.z)>zone-.95)continue;
+    const seed=Math.abs(tile.x*17+tile.z*29);
+    if(seed%7>1||seed===0)continue;
+    for(let i=0;i<5;i++){
+      const a=i*1.26+seed;
+      sprig.position.set(tile.x+.48*Math.sin(seed)+.14*Math.sin(a),0,tile.z+.45*Math.cos(seed)+.14*Math.cos(a));
+      sprig.rotation.set(.7,a,.12,'YXZ');
+      sprig.scale.set(1,.68+.23*Math.cos(a),.58);
+      sprig.updateMatrix();
+      grove.setMatrixAt(count++,sprig.matrix);
+    }
+  }
+  grove.count=count;
+  grove.instanceMatrix.needsUpdate=true;
+}
+const arcGeometry=new THREE.RingGeometry(.34,2.25,18,1,Math.PI/2-.82,1.64);
+arcGeometry.rotateX(Math.PI/2);
+const arcMaterial=new THREE.MeshBasicMaterial({color:'#ff8628',side:THREE.DoubleSide,transparent:true,opacity:.72,depthWrite:false});
 function avatar(p) {
   const g = new THREE.Group();
   const suit = mat(p.color), ink = mat('#112739'), cream = mat('#fff3cf');
@@ -147,6 +193,10 @@ function avatar(p) {
   oval(scarf,0,1.08,0,.49,.11,.44);
   oval(scarf,-.41,1.07,-.15,.16,.15,.16);
   g.userData.tail=oval(scarf,-.47,1.03,-.39,.12,.08,.32);
+  const arc=new THREE.Mesh(arcGeometry,arcMaterial);
+  arc.visible=false;
+  scene.add(arc);
+  g.userData.arc=arc;
   g.userData.feet=feet;
   const canvas=document.createElement('canvas');canvas.width=256;canvas.height=64;const c=canvas.getContext('2d');c.font='bold 26px sans-serif';c.textAlign='center';c.fillStyle='white';c.strokeStyle='#17333a';c.lineWidth=5;c.strokeText(p.name,128,40);c.fillText(p.name,128,40);const texture=new THREE.CanvasTexture(canvas),label=new THREE.Sprite(new THREE.SpriteMaterial({map:texture,transparent:true}));label.scale.set(3,.75,1);label.position.y=2.75;g.add(label);scene.add(g);return g}
 let previousHudPhase='';
@@ -305,7 +355,7 @@ $('#difficulty').onchange=()=>{
 $('#difficulty').onchange();
 const lessons=[
   '1 / 3 · Move with WASD, arrows or the touch stick. Outlast three bots to win.',
-  '2 / 3 · Press Space or tap Jump to clear the red bar. You can jump just after leaving an edge.',
+  '2 / 3 · Space jumps. Aim and press E to shove. On touch, tap Jump or Shove. Jump the orange arc to evade.',
   '3 / 3 · Leave cracked tiles before they sink. Stay inside the ring and be the last survivor.'
 ];
 let tip=0;
@@ -376,7 +426,7 @@ show('#ready',phase==='lobby'&&state.host!==room.sessionId);
 $('#ready').textContent=local?.ready?'CANCEL READY':'READY';
 $('#again').disabled=false;
 $('#again').textContent=local?.ready?'CANCEL REMATCH':'REMATCH';
-$('#waitingLabel').textContent=state.solo?'SOLO MATCH':'PRIVATE ROOM';$('#shareHint').style.display=state.solo?'none':'';$('#copyInvite').style.display=state.solo?'none':'';$('#waitingStatus').textContent=phase==='countdown'&&players.some(p=>!p.connected)?'Paused · waiting for reconnect':phase==='countdown'?`Starting in ${Math.max(1,Math.ceil(state.countdown))}…`:players.length<2?'Waiting for at least 2 players':state.host===room.sessionId?canStart?'Ready to start':'Waiting for players to ready up':'Waiting for host to start';$('#start').style.display=phase==='lobby'&&state.host===room.sessionId?'':'none';$('#start').disabled=!canStart;$('#survivors').textContent=players.filter(p=>p.alive).length;const left=Math.max(0,240-state.elapsed);$('#clock').textContent=`${String(Math.floor(left/60)).padStart(2,'0')}:${String(Math.floor(left%60)).padStart(2,'0')}`;$('#phase').textContent=phase==='preview'?'FIND YOUR FRIENDS':phase==='playing'?(state.elapsed>=180?'FINAL ISLAND · MOVE AS IT BREAKS':state.elapsed>=150?'SUDDEN DEATH · REACH THE CENTER':'SURVIVE THE COLLAPSE'):phase.toUpperCase();safeRadius.value=state.zone;ring.scale.setScalar(state.zone/11);
+$('#waitingLabel').textContent=state.solo?'SOLO MATCH':'PRIVATE ROOM';$('#shareHint').style.display=state.solo?'none':'';$('#copyInvite').style.display=state.solo?'none':'';$('#waitingStatus').textContent=phase==='countdown'&&players.some(p=>!p.connected)?'Paused · waiting for reconnect':phase==='countdown'?`Starting in ${Math.max(1,Math.ceil(state.countdown))}…`:players.length<2?'Waiting for at least 2 players':state.host===room.sessionId?canStart?'Ready to start':'Waiting for players to ready up':'Waiting for host to start';$('#start').style.display=phase==='lobby'&&state.host===room.sessionId?'':'none';$('#start').disabled=!canStart;$('#survivors').textContent=players.filter(p=>p.alive).length;const left=Math.max(0,144-state.elapsed);$('#clock').textContent=`${String(Math.floor(left/60)).padStart(2,'0')}:${String(Math.floor(left%60)).padStart(2,'0')}`;$('#phase').textContent=phase==='preview'?'FIND YOUR FRIENDS':phase==='playing'?(state.elapsed>=120?'FINAL ISLAND · MOVE AS IT BREAKS':state.elapsed>=95?'SUDDEN DEATH · REACH THE CENTER':'SURVIVE THE COLLAPSE'):phase.toUpperCase();safeRadius.value=state.zone;ring.scale.setScalar(state.zone/11);
 const survivors=players.filter(p=>p.alive);
 const spectating=phase==='playing'&&local&&!local.alive;
 show('#watch',spectating);
@@ -397,17 +447,20 @@ if(phase==='result'){
     return item;
   }));
 }
-const overtime=state.elapsed>=150;
+const overtime=state.elapsed>=95;
 ring.material.color.set(overtime?'#ff9b55':'#d7fa82');
 const hazardKey=state.hazard?state.hazard.kind+':'+state.hazard.start:'';
 if(hazardKey&&hazardKey!==lastHazardKey&&state.hazard.kind==='quake')audio.play('quake');
 lastHazardKey=hazardKey;
-finalIslandRing.visible=overtime&&state.elapsed<180;
+finalIslandRing.visible=overtime&&state.elapsed<120;
 finalIslandRing.material.opacity=.65+.25*Math.sin(state.elapsed*2);
+if(phase==='result'&&state.winner&&state.winner===room.sessionId){
+  $('#result').classList.add('champion');
+}else if(phase!=='result')$('#result').classList.remove('champion');
 if(phase==='result'){$('#resultTitle').textContent=state.winner===room.sessionId?'YOU SURVIVED':state.winner?'ELIMINATED':state.resultReason==='abandoned'?'ROOM CLOSED':'DRAW';const winner=(state.standings??players).find(p=>p.id===state.winner);$('#resultText').textContent=winner?`${winner.name} is the last one standing.`:state.resultReason==='arena_exhaustion_draw'?'The last tile sank. Draw.':state.resultReason==='simultaneous_draw'?'The final survivors fell together. Draw.':state.resultReason==='timeout_draw'?'Time is up. Remaining survivors share a draw.':'The match ended after players left.';$('#readyStatus').textContent=state.solo?'':`${players.filter(p=>p.ready).length}/${players.length} ready`;}
 if(state.winner&&phase==='result'&&previousPhase!=='result')audio.play(state.winner===room.sessionId?'victory':'defeat');
 if(phase==='countdown'&&previousPhase!=='countdown'){wasGone.clear();wasWarn.clear()}previousPhase=phase;
-const ids=new Set(players.map(p=>p.id));for(const [id,g] of avatars)if(!ids.has(id)){scene.remove(g);if(g.userData.shadow)scene.remove(g.userData.shadow);
+const ids=new Set(players.map(p=>p.id));for(const [id,g] of avatars)if(!ids.has(id)){scene.remove(g);scene.remove(g.userData.arc);if(g.userData.shadow)scene.remove(g.userData.shadow);
 g.traverse(part=>{
   if(part.isMesh&&part.geometry!==bodyGeometry) part.geometry.dispose();
   part.material?.map?.dispose();
@@ -427,6 +480,17 @@ cliff.rotation.y=t.x*.72+t.z*.17;
 cliff.visible=false;
 m.add(cliff);
 m.userData.cliff=cliff;scene.add(m);tileMeshes.set(t.id,m)}m.userData.tile=t;m.userData.crack.visible=t.status==='warning';m.userData.warning=t.status==='warning';m.material=t.status==='warning'?(state.hazard?.kind==='quake'&&state.hazard.targets.includes(t.id)?tileQuake:tileWarn):groundMaterial;if(phase==='playing'&&t.status==='warning'&&!wasWarn.has(t.id)){wasWarn.add(t.id);audio.play('warning')}if(phase==='playing'&&t.status==='gone'&&!wasGone.has(t.id)){wasGone.add(t.id);audio.play('collapse');shake=.3}}
+// Update the single vegetation batch only when its occupied squares change.
+let foliageChanged=false;
+for(const t of tiles){
+  const mesh=tileMeshes.get(t.id);
+  const supported=t.status==='solid'&&Math.hypot(t.x,t.z)<=state.zone-.95;
+  if(supported!==mesh.userData.planted){
+    mesh.userData.planted=supported;
+    foliageChanged=true;
+  }
+}
+if(foliageChanged)dressIsland(tiles,state.zone);
 const cue=drawHazards(state,avatars);
 if(phase==='playing'&&local?.alive){
   const edge=state.zone-Math.hypot(local.x,local.z);
@@ -436,6 +500,18 @@ if(phase==='playing'&&local?.alive){
   if($('#danger').textContent!==message)$('#danger').textContent=message;
 }else if($('#danger').textContent)$('#danger').textContent='';
 const alert=$('#phase');
+const cooldown=local?.shove?.cooldown||0;
+const label=cooldown>0?cooldown.toFixed(1)+'s':'SHOVE';
+if(pushButton.textContent!==label)pushButton.textContent=label;
+pushButton.classList.toggle('cooling',cooldown>0);
+const duel=$('#duel');
+if(phase==='playing'&&local?.alive){
+  const rival=players.find(p=>p.alive&&p.id!==local.id&&p.shove?.windup&&
+    Math.hypot(p.x-local.x,p.z-local.z)<2.9&&
+    (local.x-p.x)*Math.sin(p.shove.facing)+(local.z-p.z)*Math.cos(p.shove.facing)>0);
+  const hint=rival?'DODGE!':local.shove?.windup?'PUSH!':cooldown>0?label:'E · SHOVE';
+  if(duel.textContent!==hint)duel.textContent=hint;
+}else if(duel.textContent)duel.textContent='';
 root.classList.toggle('round-live',phase==='playing'||phase==='countdown');
 if(phase!==previousHudPhase){
   previousHudPhase=phase;
@@ -461,7 +537,19 @@ systemMotion.addEventListener('change',applyMotion);
 $('#lessMotion').onchange=applyMotion;
 applyMotion();
 
-const keys={};let joy={x:0,y:0},jump=false;
+const keys={};let joy={x:0,y:0},jump=false,shove=false;
+const pushButton=$('#shove');
+function queueShove(){
+  if(!activePlayer())return;
+  if(document.activeElement instanceof HTMLElement)document.activeElement.blur();
+  shove=true;
+}
+pushButton.addEventListener('pointerdown',e=>{
+  e.preventDefault();
+  queueShove();
+});
+pushButton.addEventListener('click',e=>{if(e.detail===0)queueShove()});
+pushButton.addEventListener('pointercancel',()=>{shove=false});
 const stick=$('#stick');
 let pointer=null,stickBounds;
 function resetStick(){
@@ -473,6 +561,7 @@ function resetStick(){
   stick.style.removeProperty('--dy');
 }
 function resetInput(){
+  shove=false;
   jump=false;
   for(const k in keys)keys[k]=false;
   resetStick();
@@ -485,7 +574,10 @@ addEventListener('keydown',e=>{
   if(!activePlayer()||e.target.isContentEditable||
      e.target.closest?.('input,textarea,select,button,a,[role=button]')||
      e.altKey||e.ctrlKey||e.metaKey)return;
-  if(e.code==='Space'){
+  if(e.code==='KeyE'){
+    e.preventDefault();
+    if(!e.repeat)shove=true;
+  }else if(e.code==='Space'){
     e.preventDefault();
     if(!e.repeat)jump=true;
   }else if(/^(w|a|s|d|arrowup|arrowdown|arrowleft|arrowright)$/i.test(e.key)){
@@ -539,13 +631,14 @@ for(const event of ['pointerup','pointercancel','lostpointercapture']){
   });
 }
 function controls(){
-  return ({x:(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+joy.x,z:(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0)+joy.y,jump});
+  return ({x:(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+joy.x,z:(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0)+joy.y,jump,shove});
 }
 let lastSent=performance.now();
 setInterval(()=>{
   if(!document.hidden&&room&&motion.local&&state?.phase==='playing'&&connectionState!=='reconnecting'&&!leaving){
     lastSent=performance.now();
     room.send('input',motion.submit(controls()));
+    shove=false;
     jump=false;
   }
 },50);
@@ -570,7 +663,11 @@ for(const mesh of tileMeshes.values()){
   const pose=collapse(tile.status,tile.deadline,time,mesh.userData.pose??={});
   mesh.visible=pose.visible;
   mesh.userData.border.visible=pose.supported&&tile.status==='warning';
-  mesh.userData.cliff.visible=pose.visible&&!pose.supported;
+  if(mesh.userData.border.visible){
+    const seconds=Math.max(0,tile.deadline-time);
+    mesh.userData.crack.scale.setScalar(1+.26*Math.max(0,1-seconds/4));
+  }
+  mesh.userData.cliff.visible=pose.visible&&(!pose.supported||tile.status==='warning');
   mesh.userData.crack.position.x=reducedMotion.matches?0:pose.shake;
   mesh.position.y=-.6-pose.depth;
   // Keep the playable top planar. Only the fracture tilts before support ends.
@@ -592,6 +689,24 @@ for(const mesh of tileMeshes.values()){
 if(renderer&&quality.sample(dt))renderer.setPixelRatio(quality.dpr);
 for(const g of avatars.values()){const p=g.userData.target;if(!p)continue;const pose=state?.phase==='playing'?(p.id===room?.sessionId?motion.preview(controls(),(now-lastSent)/50):motion.remote(p.id,now)):null;
 const target=pose||p;
+const arc=g.userData.arc;
+arc.visible=!!(p.alive&&p.shove?.windup&&state.phase==='playing');
+if(arc.visible){
+  arc.position.set(p.x,.075,p.z);
+  arc.rotation.y=p.shove.facing;
+}
+if(p.shove&&p.shove.hit!==g.userData.hit){
+  if(g.userData.hit!==undefined&&p.alive){
+    g.userData.bump=.22;
+    if(p.id===room?.sessionId)audio.play('bump');
+  }
+  g.userData.hit=p.shove.hit;
+}
+if(g.userData.airborne&&p.grounded)g.userData.landing=.15;
+g.userData.airborne=!p.grounded;
+g.userData.landing=Math.max(0,(g.userData.landing||0)-dt);
+g.rotation.x=reducedMotion.matches?0:p.shove?.windup?-.24:Math.min(.16,Math.hypot(p.input?.x||0,p.input?.z||0)*.15);
+
 const rescue=g.userData.rescue||0;
 g.userData.rescue=Math.max(0,rescue-dt);
 if(!reducedMotion.matches){
@@ -605,21 +720,40 @@ g.rotation.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*Math.min(1,dt*14);
 g.rotation.z=THREE.MathUtils.damp(g.rotation.z,(p.y<-.5?.45:0)+(g.userData.bump>0?-.22:0),6,dt);g.userData.bump=Math.max(0,(g.userData.bump||0)-dt);const moving=Math.hypot(p.input?.x||0,p.input?.z||0)>.1;const bounce=p.grounded&&moving?Math.sin(now*.012)*.045:0;const stride=moving?Math.sin(now*.018)*.16:0;
 const [left,right]=g.userData.feet;
 g.userData.tail.rotation.x=reducedMotion.matches?0:stride*1.6;
+const guard=p.shove?.guard||0;
+g.userData.tail.material.color.set(guard>0?'#64edff':'#ffad38');
 left.position.z=.08+stride;
 right.position.z=.08-stride;
 const stretch=reducedMotion.matches?0:p.grounded?bounce-(g.userData.bump||0)*.45:Math.min(.12,Math.max(0,p.y)*.09);
-g.scale.set(1-stretch,1+stretch,1-stretch)}const focus=state?.players.find(p=>p.id===room?.sessionId&&p.alive) || state?.players.find(p=>p.id===watching&&p.alive)||state?.players.find(p=>p.alive);
-const me=avatars.get(focus?.id);if(me){camera.position.x=THREE.MathUtils.damp(camera.position.x,me.position.x,2,dt);camera.position.z=THREE.MathUtils.damp(camera.position.z,me.position.z+22,3,dt);
-camera.position.y=THREE.MathUtils.damp(camera.position.y,18,3,dt);
-camera.lookAt(camera.position.x,0,camera.position.z-22)}if(shake>0&&!reducedMotion.matches){shake-=dt;camera.position.x+=(Math.random()-.5)*shake}if(renderer)renderer.render(scene,camera)}requestAnimationFrame(loop);
+const squash=reducedMotion.matches?0:g.userData.landing*.7;
+const readability=camera.aspect<.8?1.16:1;
+g.scale.set(1-stretch+squash,1+stretch-squash,1-stretch+squash).multiplyScalar(readability)}const focus=state?.players.find(p=>p.id===room?.sessionId&&p.alive) || state?.players.find(p=>p.id===watching&&p.alive)||state?.players.find(p=>p.alive);
+if(focus&&watching){
+  const followed=avatars.get(focus.id);
+  if(followed)followed.scale.multiplyScalar(1.08);
+}
+// Fit the safe circle inside the narrower axis, including its near edge.
+if(state&&state.phase!=='preview'){
+  const halfFov=THREE.MathUtils.degToRad(camera.fov/2);
+  const halfAngle=Math.atan(Math.tan(halfFov)*Math.min(1,camera.aspect));
+  const radius=Math.max(5.3,state.zone+1.25);
+  const distance=radius/Math.sin(halfAngle);
+  const pitch=camera.aspect<.8?1.06:.86;
+  camera.position.set(0,distance*Math.sin(pitch),distance*Math.cos(pitch));
+  camera.lookAt(0,0,0);
+}
+if(shake>0&&!reducedMotion.matches){shake-=dt;camera.position.x+=(Math.random()-.5)*shake}if(renderer)renderer.render(scene,camera)}requestAnimationFrame(loop);
 // Keep the full canvas below the measured HUD, including wrapped mobile cues.
 function sizeArena(){
   if(!state)camera.lookAt(innerWidth>=950?-8:0,0,0);
-  const height=Math.max(1,innerHeight-$('.hud').offsetHeight);
+  const pad=$('#controls').offsetHeight;
+  const height=Math.max(1,innerHeight-$('.hud').offsetHeight-(pad?pad+32:0));
   camera.aspect=innerWidth/height;
   camera.updateProjectionMatrix();
   renderer?.setSize(innerWidth,height);
 }
-new ResizeObserver(sizeArena).observe($('.hud'));
+const arenaObserver=new ResizeObserver(sizeArena);
+arenaObserver.observe($('.hud'));
+arenaObserver.observe($('#controls'));
 addEventListener('resize',sizeArena);
 sizeArena();

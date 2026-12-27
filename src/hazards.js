@@ -72,19 +72,19 @@ export function hazardView(scene) {
       shadow.scale.setScalar(1/(1+Math.max(0,p.y)*.4));
     }
     if(!playing) return '';
-    if(!hazard&&elapsed<2)return 'MOVE · FIRST CRACKS IN '+Math.ceil(2-elapsed);
-    if(!hazard&&elapsed<6&&state.tiles.some(t=>t.status==='warning'))
-      return 'LEAVE CRACKS · SINKING IN '+Math.ceil(6-elapsed);
+    if(!hazard&&elapsed<1)return 'MOVE · FIRST CRACKS IN '+Math.ceil(1-elapsed);
+    if(!hazard&&elapsed<5&&state.tiles.some(t=>t.status==='warning'))
+      return 'LEAVE CRACKS · SINKING IN '+Math.ceil(5-elapsed);
     if(!hazard&&elapsed<12)return 'GET CLEAR · NEXT HAZARD IN '+Math.ceil(12-elapsed);
     if(rotor.visible && !state.rotating) return 'BAR STARTS IN '+Math.max(1,Math.ceil(24-elapsed));
     if(state.finalIslandCollapseStarted){
-      if(elapsed>=196.5)return 'POWER BAR · JUMP OR DODGE';
-      if(elapsed>=195)return 'POWER BAR IN '+Math.ceil(196.5-elapsed);
-      const cycle=(elapsed-180)%5;
+      if(elapsed>=136.5)return 'POWER BAR · JUMP OR DODGE';
+      if(elapsed>=135)return 'POWER BAR IN '+Math.ceil(136.5-elapsed);
+      const cycle=(elapsed-120)%5;
       if(cycle<1.5)return 'LEAVE CRACKS · BAR IN '+Math.ceil(1.5-cycle);
       return state.rotating?'JUMP THE RED BAR':'CRACKS SINK · MOVE TO GREEN';
     }
-    if(!hazard&&elapsed>=150)return 'SUDDEN DEATH · REACH THE CENTER';
+    if(!hazard&&elapsed>=95)return 'SUDDEN DEATH · REACH THE CENTER';
     if(!hazard) return rotor.visible?'JUMP THE RED BAR':'SURVIVE THE COLLAPSE';
     const cue=hazard.kind==='wind' ? (hazard.direction>0?'WIND →':'← WIND') :
       hazard.kind==='wave'?'TIDAL WAVE · LEAVE ORANGE TILES':

@@ -184,7 +184,7 @@ test('QA-13 ties share placement and individual survival times',()=>{
 test('QA-11 same-step physics takes precedence over exhaustion only for actual falls',()=>{
   for(const remaining of [0,1,2]){
     const game=setup();
-    game.elapsed=204;
+    game.elapsed=144;
     game.finalIslandCollapseStarted=true;
     game.finalIslandIndex=5;
     game.warn(game.tiles.find(t=>t.id==='0,0'),0,true);
@@ -202,10 +202,10 @@ test('QA-11 future ring, center schedule, sweep and gust affect routes',()=>{
   const game=setup(), p=game.players.get('0');
   const center=game.tiles.find(t=>t.id==='0,0');
   const outer=game.tiles.find(t=>t.id==='2,0');
-  game.elapsed=143;
+  game.elapsed=95.3;
   assert.ok(game.zone>4);
   assert.equal(leg(game,p,outer,true),null);
-  game.elapsed=203.3;
+  game.elapsed=143.3;
   assert.equal(leg(game,p,center,true),null);
   game.elapsed=26;game.nextEvent=40;
   p.x=p.z=0;

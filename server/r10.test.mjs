@@ -6,13 +6,13 @@ test('QA-02 final island has a predictable sweep recovery window and a reachable
   const game=new Game(()=>0);
   const a=game.add('a','A'),b=game.add('b','B');
   game.phase='playing';
-  game.elapsed=180;
-  game.nextEvent=182;
+  game.elapsed=120;
+  game.nextEvent=122;
   a.x=2;a.z=0;b.x=-2;b.z=0;
   game.tick();
   assert.equal(game.rotating,false);
   assert.ok(escapePlan(game,a,game.tiles.filter(t=>t.id==='0,0'),true));
-  game.elapsed=182;
+  game.elapsed=122;
   game.tick();
   assert.equal(game.hazard,null);
   assert.equal(game.rotating,true);
@@ -48,7 +48,7 @@ test('QA-11 protect the only stepping stone and reject an unannounced deadline c
 test('QA-11 future collapsing bridge cannot support a planned walking leg',async()=>{
   const {leg}=await import('./game.ts');
   const g=new Game();
-  g.elapsed=179.9;
+  g.elapsed=119.9;
   g.zone=2.21;
   g.bridge=0;
   g.tiles=g.tiles.filter(t=>t.id==='1,0');
@@ -61,7 +61,7 @@ test('QA-11 future collapsing bridge cannot support a planned walking leg',async
 test('QA-02 final sweep displaces a camper while a timed jump clears it',()=>{
   const game=new Game(()=>0);
   const a=game.add('a','A'),b=game.add('b','B');
-  game.elapsed=199;
+  game.elapsed=139;
   game.phase='playing';
   game.nextEvent=250;
   a.x=a.z=b.x=b.z=0;

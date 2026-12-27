@@ -59,7 +59,7 @@ test('complete solo round reaches a defined timeout or last survivor', () => {
     game.tick();
   }
   assert.equal(game.phase, 'result');
-  assert.ok(game.winner || game.elapsed >= 240 || [...game.players.values()].every(player => !player.alive));
+  assert.ok(game.winner || game.elapsed >= 150 || [...game.players.values()].every(player => !player.alive));
   for (const id of ids) assert.ok(movement.get(id) > 20, `${id} moves during the match`);
 });
 
@@ -77,15 +77,15 @@ test('jump, landing and final elimination feedback are detected and mute suppres
 
 
 test('sudden death is telegraphed and final-island tiles collapse one at a time', () => {
-  assert.equal(SUDDEN_DEATH_START, 150);
-  assert.ok(getSafeZoneRadius(150) > FINAL_ZONE_RADIUS);
-  assert.equal(getSafeZoneRadius(180), FINAL_ZONE_RADIUS);
+  assert.equal(SUDDEN_DEATH_START, 95);
+  assert.ok(getSafeZoneRadius(95) > FINAL_ZONE_RADIUS);
+  assert.equal(getSafeZoneRadius(120), FINAL_ZONE_RADIUS);
   assert.equal(getSafeZoneRadius(240), FINAL_ZONE_RADIUS);
 
   const game = new Game(() => 0.5);
   game.add('a', 'A');
   game.add('b', 'B');
-  game.elapsed = 180;
+  game.elapsed = 120;
   game.zone = FINAL_ZONE_RADIUS;
   game.nextEvent = 300;
   game.players.get('a').x = 0; game.players.get('a').z = 0;
@@ -126,7 +126,7 @@ test('timeout with multiple survivors is a draw, never a survival-score win', ()
   const a = game.add('a', 'A');
   const b = game.add('b', 'B');
   game.phase = 'playing';
-  game.elapsed = 239.95;
+  game.elapsed = 149.95;
   game.nextEvent = 1000;
   game.hazard = { kind: 'wind', start: 1000, direction: 1, targets: [] };
   a.x = b.x = 0;
