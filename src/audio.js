@@ -32,8 +32,15 @@ export function createAudio() {
     if (now - (lastPlayed.get(kind) ?? -Infinity) < .12) return;
     lastPlayed.set(kind, now);
     const sounds = {
-      jump: [440, 660, .14, 'sine'], land: [190, 90, .12, 'triangle'],
-      warning: [560, 390, .16, 'triangle'], collapse: [150, 45, .32, 'sawtooth'],
+      jump: [440, 660, .14, 'sine'], edgeJump: [520, 820, .16, 'sine'],
+      smash:[260,32,.35,'triangle'],whoosh:[88,380,.3,'sine'],
+      charge:[165,375,.29,'triangle'],strike:[185,47,.19,'triangle'],
+      dodge:[340,720,.15,'sine'],miss:[375,139,.19,'sine'],splash:[580,82,.25,'triangle'],
+      nearMiss:[660,980,.14,'sine'],clutch:[420,760,.18,'triangle'],surge:[75,28,.5,'sawtooth'],
+      land: [190, 90, .12, 'triangle'], bump: [210, 115, .13, 'triangle'],
+      warning: [560, 390, .16, 'triangle'], quake: [105, 42, .42, 'sawtooth'],
+      rumble: [82, 34, .62, 'triangle'],
+      collapse: [150, 45, .32, 'sawtooth'],
       eliminated: [260, 70, .4, 'triangle'], victory: [440, 880, .45, 'sine'], defeat: [240, 100, .45, 'triangle']
     };
     const sound = sounds[kind]; if (!sound) return;

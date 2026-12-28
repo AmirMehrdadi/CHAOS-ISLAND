@@ -8,7 +8,7 @@ test('events announce impacts, resolve once and clear on restart',()=>{
   game.add('b','B');
   game.begin();
   game.tick(5);
-  for(const kind of ['wave','rocks','wind']){
+  for(const kind of ['wave','rocks','wind','quake']){
     game.elapsed=game.nextEvent;
     game.tick();
     const event=game.snapshot().hazard;

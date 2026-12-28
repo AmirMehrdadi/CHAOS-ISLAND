@@ -1,6 +1,7 @@
+import { ROUND } from '../src/round.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Game } from './game.ts';
+import { Game, getSafeZoneRadius, SUDDEN_DEATH_START, FINAL_ZONE_RADIUS, FINAL_PLATFORM_RADIUS } from './game.ts';
 import { updateBots, createSolo } from '../src/solo.js';
 
 test('all three bots move, jump from warnings and seek safe ground', () => {
@@ -59,7 +60,7 @@ test('complete solo round reaches a defined timeout or last survivor', () => {
     game.tick();
   }
   assert.equal(game.phase, 'result');
-  assert.ok(game.winner || game.elapsed >= 240 || [...game.players.values()].every(player => !player.alive));
+  assert.ok(game.winner || game.elapsed >= ROUND.timeout || [...game.players.values()].every(player => !player.alive));
   for (const id of ids) assert.ok(movement.get(id) > 20, `${id} moves during the match`);
 });
 
@@ -74,3 +75,66 @@ test('jump, landing and final elimination feedback are detected and mute suppres
   playTone(true, () => tones++); assert.equal(tones, 0);
   playTone(false, () => tones++); assert.equal(tones, 1);
 });
+
+
+test('sudden death is telegraphed and final-island tiles collapse one at a time', () => {
+  assert.equal(SUDDEN_DEATH_START, 55);
+  assert.ok(getSafeZoneRadius(55) > FINAL_ZONE_RADIUS);
+  assert.equal(getSafeZoneRadius(72), FINAL_ZONE_RADIUS);
+  assert.equal(getSafeZoneRadius(240), FINAL_ZONE_RADIUS);
+
+  const game = new Game(() => 0.5);
+  game.add('a', 'A');
+  game.add('b', 'B');
+  game.elapsed = ROUND.island;
+  game.zone = FINAL_ZONE_RADIUS;
+  game.nextEvent = 300;
+  game.players.get('a').x = 0; game.players.get('a').z = 0;
+  game.players.get('b').x = 0; game.players.get('b').z = 0;
+  game.phase = 'playing';
+  game.tick();
+  const platform = game.tiles.filter(tile => Math.hypot(tile.x, tile.z) <= FINAL_PLATFORM_RADIUS);
+  assert.equal(platform.length, 5, 'the center and four cardinal tiles form the final island');
+  assert.equal(game.finalIslandOrder[4], '0,0', 'the center is the final tile in the warning sequence');
+  assert.equal(platform.filter(tile => tile.status === 'warning').length, 1, 'one outer tile warns at a time');
+  assert.equal(platform.find(tile => tile.id === '0,0').status, 'solid', 'the center remains available while outer tiles fall');
+  for (let i = 0; i < 82; i++) game.tick();
+  assert.equal(platform.filter(tile => tile.status === 'gone').length, 1, 'the first warned tile collapses after its readable grace period');
+  assert.equal(platform.find(tile => tile.id === '0,0').status, 'solid', 'the last refuge is still reachable after the first collapse');
+  assert.equal(game.suddenDeath, true);
+  assert.equal(game.finalIslandCollapseStarted, true);
+});
+
+test('same-tick elimination remains a true draw regardless of previous jumping or grounded time', () => {
+  const game = new Game(() => 0.5);
+  const a = game.add('a', 'A');
+  const b = game.add('b', 'B');
+  game.phase = 'playing';
+  game.elapsed = 175;
+  a.x = b.x = 100;
+  a.y = b.y = -5;
+  a.grounded = b.grounded = false;
+  a.input.jump = true;
+  b.input.jump = false;
+  game.tick();
+  assert.equal(game.phase, 'result');
+  assert.equal(game.winner, '');
+  assert.equal(game.resultReason, 'simultaneous_draw');
+});
+
+test('timeout with multiple survivors is a draw, never a survival-score win', () => {
+  const game = new Game(() => 0.5);
+  const a = game.add('a', 'A');
+  const b = game.add('b', 'B');
+  game.phase = 'playing';
+  game.elapsed = ROUND.timeout-.05;
+  game.nextEvent = 1000;
+  game.hazard = { kind: 'wind', start: 1000, direction: 1, targets: [] };
+  a.x = b.x = 0;
+  a.z = b.z = 0;
+  game.tick();
+  assert.equal(game.phase, 'result');
+  assert.equal(game.winner, '');
+  assert.equal(game.resultReason, 'timeout_draw');
+});
+

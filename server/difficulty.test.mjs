@@ -1,3 +1,4 @@
+import { ROUND } from '../src/round.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {Game} from './game.ts';
@@ -70,10 +71,11 @@ test('bar contact knocks along its normal while a voluntary jump clears it',()=>
   hit.x=hit.z=jumper.x=jumper.z=0;
   game.input('b',{x:0,z:0,jump:true});
   game.tick();
-  assert.ok(Math.abs(Math.hypot(hit.x,hit.z)-.55)<.001);
-  assert.equal(hit.vy,3);
+  assert.ok(Math.hypot(hit.x,hit.z)<.001);
+  assert.ok(hit.vy>=4.8&&hit.vy<5);
   assert.equal(Math.hypot(jumper.x,jumper.z),0);
   assert.ok(jumper.vy>6);
-  for(let i=0;i<8;i++) game.tick();
+  for(let i=0;i<12;i++) game.tick();
+  assert.ok(Math.hypot(hit.x,hit.z)>2&&Math.hypot(hit.x,hit.z)<3);
   assert.ok(hit.grounded && hit.y===0 && hit.alive);
 });
