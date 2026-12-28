@@ -3,7 +3,7 @@ import { ROUND, arenaAspect, cameraFit } from './round.js';
 import { Quality } from './quality.js';
 import { clipGround } from './presentation.js';
 import { Motion } from './motion.js';
-import { ArenaClock, collapse, standings } from './presentation.js';
+import { ArenaClock, collapse, sectionPose, standings } from './presentation.js';
 let motion=new Motion();
 let watching='';
 let clockSync=new ArenaClock();
@@ -175,20 +175,37 @@ grove.frustumCulled=false;
 grove.count=0;
 scene.add(grove);
 const sprig=new THREE.Object3D();
-
+const plantCache=new Map(),plantMatrix=new THREE.Matrix4();
+const sectionEuler=new THREE.Euler(),sectionQuat=new THREE.Quaternion(),sectionOffset=new THREE.Vector3();
+function plantMatrices(tile){
+  if(plantCache.has(tile.id))return plantCache.get(tile.id);
+  const seed=Math.abs(tile.x*17+tile.z*29);
+  if(seed%7>1||seed===0){plantCache.set(tile.id,null);return null;}
+  const matrices=[];
+  for(let i=0;i<5;i++){
+    const a=i*1.26+seed;
+    sprig.position.set(.48*Math.sin(seed)+.14*Math.sin(a),.6,.45*Math.cos(seed)+.14*Math.cos(a));
+    sprig.rotation.set(.7,a,.12,'YXZ');
+    sprig.scale.set(1,.68+.23*Math.cos(a),.58);
+    sprig.updateMatrix();
+    matrices.push(sprig.matrix.clone());
+  }
+  plantCache.set(tile.id,matrices);
+  return matrices;
+}
 function dressIsland(tiles,zone){
   let count=0;
   for(const tile of tiles){
-    if(tile.status!=='solid'||Math.hypot(tile.x,tile.z)>zone-.95)continue;
-    const seed=Math.abs(tile.x*17+tile.z*29);
-    if(seed%7>1||seed===0)continue;
-    for(let i=0;i<5;i++){
-      const a=i*1.26+seed;
-      sprig.position.set(tile.x+.48*Math.sin(seed)+.14*Math.sin(a),0,tile.z+.45*Math.cos(seed)+.14*Math.cos(a));
-      sprig.rotation.set(.7,a,.12,'YXZ');
-      sprig.scale.set(1,.68+.23*Math.cos(a),.58);
-      sprig.updateMatrix();
-      grove.setMatrixAt(count++,sprig.matrix);
+    if(Math.hypot(tile.x,tile.z)>zone-.95)continue;
+    const mesh=tileMeshes.get(tile.id);
+    if(!mesh?.visible)continue;
+    const matrices=plantMatrices(tile);
+    if(!matrices)continue;
+    mesh.updateMatrix();
+    for(const local of matrices){
+      if(count>=180)break;
+      plantMatrix.multiplyMatrices(mesh.matrix,local);
+      grove.setMatrixAt(count++,plantMatrix);
     }
   }
   grove.count=count;
@@ -204,6 +221,10 @@ function batchGround(tiles){
     // Keep individual transforms for the animated fracture and its children.
     mesh.layers.set(tile.status==='solid'?1:0);
     if(tile.status!=='solid')continue;
+    // A rematch returns fractured tiles to solid ground. Bake the canonical
+    // rest matrix instead of a stale warning/sinking transform.
+    mesh.position.set(tile.x,-.6,tile.z);
+    mesh.rotation.set(0,0,0);
     mesh.updateMatrix();
     turf.setMatrixAt(count++,mesh.matrix);
   }
@@ -295,7 +316,8 @@ function strikeFeedback(player,elapsed){
   lastStrike=action;
   return elapsed<feedbackUntil?feedback:'';
 }
-let room=null,state=null,previousPhase='',wasGone=new Set(),wasWarn=new Set(),shake=0,muted=false,lastHazardKey='';
+let room=null,state=null,previousPhase='',wasGone=new Set(),wasWarn=new Set(),warnedSections=new Set(),splashedSections=new Set(),fractureById=new Map(),shake=0,muted=false,lastHazardKey='';
+let vegetationActive=false,vegetationDirty=true;
 const endpoint=import.meta.env.VITE_SERVER_URL || `${location.protocol==='https:'?'wss':'ws'}://${location.hostname}:2567`;
 const client=new Client(endpoint);
 let connectionState='idle',connectionAttempt=0,leaving=false;
@@ -556,6 +578,7 @@ $('#host').onclick=()=>connect(true);$('#join').onclick=()=>connect(false);$('#c
 $('#watch').onchange=e=>{watching=e.target.value};
 function renderState(){if(!state)return;
   lobbyDirty=true;
+  fractureById=new Map((state.fractures??[]).map(fracture=>[fracture.id,fracture]));
 const {players,tiles,phase}=state;show('#waiting',phase==='lobby'||(phase==='countdown'&&(state.countdown>3||players.some(p=>!p.connected))));
 show('#count',phase==='countdown'&&state.countdown<=3&&players.every(p=>p.connected));
 $('#count').textContent=Math.max(1,Math.ceil(state.countdown));
@@ -609,7 +632,7 @@ if(phase==='result'&&state.winner&&state.winner===room.sessionId){
 if(phase==='result'){$('#resultTitle').textContent=state.winner===room.sessionId?'YOU SURVIVED':state.winner?'ELIMINATED':state.resultReason==='abandoned'?'ROOM CLOSED':'DRAW';const winner=(state.standings??players).find(p=>p.id===state.winner);$('#resultText').textContent=winner?`${winner.name} is the last one standing.`:state.resultReason==='arena_exhaustion_draw'?'The last tile sank. Draw.':state.resultReason==='simultaneous_draw'?'The final survivors fell together. Draw.':state.resultReason==='timeout_draw'?'Time is up. Remaining survivors share a draw.':'The match ended after players left.';$('#readyStatus').textContent=state.solo?'':`${players.filter(p=>p.ready).length}/${players.length} ready`;}
 if(state.winner&&phase==='result'&&previousPhase!=='result')audio.play(state.winner===room.sessionId?'victory':'defeat');
 if(phase==='countdown'&&previousPhase!=='countdown'){
-  wasGone.clear();wasWarn.clear();
+  wasGone.clear();wasWarn.clear();warnedSections.clear();splashedSections.clear();
   for(const g of avatars.values()){
     g.userData.barSeq=0;
     g.userData.impact=0;
@@ -640,23 +663,14 @@ const cliff=new THREE.Mesh(shelf,rock);
 cliff.rotation.y=t.x*.72+t.z*.17;
 cliff.visible=false;
 m.add(cliff);
-m.userData.cliff=cliff;scene.add(m);tileMeshes.set(t.id,m)}m.userData.tile=t;m.userData.crack.visible=t.status==='warning';m.userData.warning=t.status==='warning';m.material=t.status==='warning'?(state.hazard?.kind==='quake'&&state.hazard.targets.includes(t.id)?tileQuake:tileWarn):groundMaterial;if(phase==='playing'&&t.status==='warning'&&!wasWarn.has(t.id)){wasWarn.add(t.id);audio.play(state.elapsed>=ROUND.cape&&state.elapsed<ROUND.cape+ROUND.warning?'quake':'warning')}if(phase==='playing'&&t.status==='gone'&&!wasGone.has(t.id)){wasGone.add(t.id);audio.play('collapse');shake=.3}}
+m.userData.cliff=cliff;scene.add(m);tileMeshes.set(t.id,m)}m.userData.tile=t;m.userData.crack.visible=t.status==='warning';m.userData.warning=t.status==='warning';m.material=t.status==='warning'?(state.hazard?.kind==='quake'&&state.hazard.targets.includes(t.id)?tileQuake:tileWarn):groundMaterial;if(phase==='playing'&&t.status==='warning'&&!wasWarn.has(t.id)){wasWarn.add(t.id);const fracture=t.section?fractureById.get(t.section):null;if(fracture&&fracture.tiles.length>1&&!warnedSections.has(fracture.id)){warnedSections.add(fracture.id);audio.play('rumble');shake=Math.max(shake,.14)}audio.play(state.elapsed>=ROUND.cape&&state.elapsed<ROUND.cape+ROUND.warning?'quake':'warning')}if(phase==='playing'&&t.status==='gone'&&!wasGone.has(t.id)){wasGone.add(t.id);audio.play('collapse');shake=.3}}
 // Update the single vegetation batch only when its occupied squares change.
 if(tiles.some(t=>tileMeshes.get(t.id).userData.batched!==t.status)){
   batchGround(tiles);
   for(const t of tiles)tileMeshes.get(t.id).userData.batched=t.status;
-}
-let foliageChanged=false;
-for(const t of tiles){
-  const mesh=tileMeshes.get(t.id);
-  const supported=t.status==='solid'&&Math.hypot(t.x,t.z)<=state.zone-.95;
-  if(supported!==mesh.userData.planted){
-    mesh.userData.planted=supported;
-    foliageChanged=true;
-  }
+  vegetationDirty=true;
 }
 world.coastline(tiles,state.zone);
-if(foliageChanged)dressIsland(tiles,state.zone);
 const cue=drawHazards(state,avatars);
 if(phase==='playing'&&state.elapsed>=ROUND.cape&&state.elapsed<ROUND.cape+ROUND.warning){
   for(const t of tiles)if(t.status==='warning'&&Math.abs(t.deadline-ROUND.cape-ROUND.warning)<.06)tileMeshes.get(t.id).material=tileQuake;
@@ -664,8 +678,11 @@ if(phase==='playing'&&state.elapsed>=ROUND.cape&&state.elapsed<ROUND.cape+ROUND.
 if(phase==='playing'&&local?.alive){
   const edge=state.zone-Math.hypot(local.x,local.z);
   const warning=tiles.find(t=>t.status==='warning'&&Math.abs(local.x-t.x)<1&&Math.abs(local.z-t.z)<1);
-  const message=warning?'CRACK UNDER YOU · MOVE IN '+Math.max(0,Math.ceil(warning.deadline-state.elapsed))+'s':
-    edge<.65?'RING EDGE · MOVE INWARD':'';
+  const section=warning?.section?fractureById.get(warning.section):null;
+  const message=warning?section&&section.tiles.length>1
+    ?'LANDMASS FRACTURE · '+section.tiles.length+' TILES · SINK IN '+Math.max(0,Math.ceil(warning.deadline-state.elapsed))+'s'
+    :'CRACK UNDER YOU · MOVE IN '+Math.max(0,Math.ceil(warning.deadline-state.elapsed))+'s'
+    :edge<.65?'RING EDGE · MOVE INWARD':'';
   if($('#danger').textContent!==message)$('#danger').textContent=message;
 }else if($('#danger').textContent)$('#danger').textContent='';
 const alert=$('#phase');
@@ -843,46 +860,90 @@ function loop(now){
     lobbyDirty=false;
     frameLobby();
   }
-  world.update(reducedMotion.matches?0:now/1000,tileMeshes,state?.zone);effects.update(dt);const animating=state?.phase==='playing'||state?.phase==='result';
+  effects.update(dt);const animating=state?.phase==='playing'||state?.phase==='result';
 renderTime=animating?Math.max(renderTime,state.elapsed+(now-snapshotAt+clockSync.age(snapshotAt,state.stamp))/1000):0;
 const time=renderTime;
 const sweepOn=!!state?.rotating;
 if(sweepOn&&!lastSweep&&state?.phase==='playing')audio.play('whoosh');
 lastSweep=sweepOn;
+let movingTile=false;
 for(const mesh of tileMeshes.values()){
   const tile=mesh.userData.tile;
   if(tile.status==='solid'&&mesh.userData.stable)continue;
   mesh.userData.stable=tile.status==='solid';
   if(tile.status==='gone'&&!mesh.visible&&mesh.userData.splashed)continue;
+  const section=tile.section?fractureById.get(tile.section):null;
+  // Connected slabs share one coherent transform. Single-tile warnings keep
+  // the original collapse pose used by the final island and QA contracts.
+  const shared=section&&section.tiles.length>1?sectionPose(section,time,mesh.userData.sectionPose??={}):null;
   const pose=collapse(tile.status,tile.deadline,time,mesh.userData.pose??={});
   mesh.visible=pose.visible;
+  if(tile.status!=='solid'&&pose.visible)movingTile=true;
   mesh.userData.border.visible=pose.supported&&tile.status==='warning';
   if(mesh.userData.border.visible){
     const seconds=Math.max(0,tile.deadline-time);
     mesh.userData.crack.scale.setScalar(1+.26*Math.max(0,1-seconds/4));
+    const urgency=Math.max(0,Math.min(1,1-seconds/4));
+    mesh.userData.crack.material.color.setRGB(.35+.6*urgency,.19+.45*urgency,.11+.12*urgency);
   }
   mesh.userData.cliff.visible=pose.visible&&(!pose.supported||tile.status==='warning');
   mesh.userData.crack.position.x=reducedMotion.matches?0:pose.shake;
-  mesh.position.y=-.6-pose.depth;
-  // Keep the playable top planar. Only the fracture tilts before support ends.
   mesh.userData.crack.rotation.z=reducedMotion.matches?0:pose.tilt;
   mesh.userData.crack.visible=pose.supported&&tile.status==='warning';
-  mesh.rotation.z=pose.supported||reducedMotion.matches?0:pose.tilt*1.4;
-  mesh.rotation.x=pose.supported||reducedMotion.matches?0:-pose.tilt*.45;
+  mesh.position.set(tile.x,-.6-pose.depth,tile.z);
+  mesh.rotation.set(0,0,0);
   if(!pose.supported){
     mesh.userData.crack.visible=false;
     mesh.position.y-=.2;
     mesh.material=rock;
   }
+  if(shared&&!reducedMotion.matches){
+    sectionEuler.set(shared.pitch,0,shared.roll);
+    sectionQuat.setFromEuler(sectionEuler);
+    const dx=tile.x-section.x,dz=tile.z-section.z;
+    sectionOffset.set(dx,0,dz).applyQuaternion(sectionQuat);
+    let ox=sectionOffset.x-dx,oy=sectionOffset.y,oz=sectionOffset.z-dz;
+    // Keep the warning pose above the browser's sink threshold; the real
+    // descent starts only when authoritative support is removed.
+    if(shared.warning)oy=Math.max(-.05,Math.min(.05,oy));
+    if(shared.gap>0){
+      const radius=Math.hypot(dx,dz)||1;
+      ox+=dx/radius*shared.gap;
+      oz+=dz/radius*shared.gap;
+    }
+    mesh.position.x+=ox+shared.rumbleX;
+    mesh.position.y+=oy+shared.rumbleY;
+    mesh.position.z+=oz+shared.rumbleZ;
+    mesh.rotation.set(shared.pitch,0,shared.roll);
+  }else if(!shared){
+    mesh.rotation.z=pose.supported||reducedMotion.matches?0:pose.tilt*1.4;
+    mesh.rotation.x=pose.supported||reducedMotion.matches?0:-pose.tilt*.45;
+  }
   if(pose.supported)mesh.userData.splashed=false;
   else if(!pose.visible&&!mesh.userData.splashed){
     mesh.userData.splashed=true;
-    if(clockSync.splash(tile.id,tile.deadline,time)){
+    if(section&&section.tiles.length>1){
+      const key=section.id+'@'+section.deadline;
+      if(!splashedSections.has(key)){
+        splashedSections.add(key);
+        if(clockSync.splash('section:'+key,section.deadline,time)){
+          audio.play('splash');
+          if(!reducedMotion.matches)effects.sectionBurst(section);
+        }
+      }
+    }else if(clockSync.splash(tile.id,tile.deadline,time)){
       audio.play('splash');
       if(!reducedMotion.matches)effects.burst(tile.x,tile.z,time-tile.deadline-.45);
     }
   }
+  mesh.updateMatrix();
 }
+// Follow moving slabs only while any tile is fracturing or sinking, plus one
+// final pass to retire foliage when the last slab disappears.
+if(vegetationDirty||movingTile||vegetationActive)dressIsland(state?.tiles??[],state?.zone??11);
+vegetationActive=movingTile;
+vegetationDirty=false;
+world.update(reducedMotion.matches?0:now/1000,tileMeshes,state?.zone);
 if(renderer&&quality.sample(dt))renderer.setPixelRatio(quality.dpr);
 for(const g of avatars.values()){const p=g.userData.target;if(!p)continue;const pose=state?.phase==='playing'?(p.id===room?.sessionId?motion.preview(controls(),(now-lastSent)/50):motion.remote(p.id,now)):null;
 const target=pose||p;

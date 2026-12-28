@@ -105,6 +105,12 @@ export function hazardView(scene) {
       return 'RIFT · JUMP OR CHANGE BANK IN '+Math.ceil(split.deadline-elapsed)+(warm?' · BAR IN '+warmRemaining:'');
     }
     if(!hazard&&elapsed<ROUND.opening)return 'GET CLEAR · NEXT HAZARD IN '+Math.ceil(ROUND.opening-elapsed);
+    const connected=state.fractures?.find(fracture=>
+      fracture.deadline>elapsed&&fracture.tiles.length>1&&
+      fracture.tiles.some(id=>tiles.some(tile=>tile.id===id&&tile.status==='warning')));
+    if(!hazard&&connected){
+      return 'LANDMASS FRACTURE · '+connected.tiles.length+' TILES · SINK IN '+Math.ceil(connected.deadline-elapsed);
+    }
     if(hazard){
       const cue=hazard.kind==='wind' ? (hazard.direction>0?'WIND →':'← WIND') :
         hazard.kind==='wave'?'TIDAL WAVE · LEAVE ORANGE TILES':

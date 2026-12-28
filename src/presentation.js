@@ -10,6 +10,39 @@ export function collapse(status,deadline,time,out={}){
   return out;
 }
 
+// Shared motion for a connected fracture. Every tile in the section reads the
+// same deadline, so tilt, separation and sinking stay synchronized on every
+// client without adding any random state to the authoritative simulation.
+export function sectionPose(fracture,time,out={}){
+  const total=Math.max(.001,fracture.deadline-fracture.start);
+  const remaining=fracture.deadline-time;
+  const warning=remaining>0;
+  const progress=warning?Math.max(0,Math.min(1,1-remaining/total)):1;
+  const impact=warning?0:-remaining;
+  const sink=warning?0:Math.min(1,impact/.45);
+  const seed=(Math.imul((fracture.tiles?.length??1)*131+Math.round(fracture.x*17)+Math.round(fracture.z*29),2654435761)>>>0);
+  const phase=(seed%1024)/1024*Math.PI*2;
+  const direction=seed%2?1:-1;
+  const urgency=warning?.35+.65*progress:0;
+  out.warning=warning;
+  out.progress=progress;
+  out.sink=sink;
+  out.remaining=Math.max(0,remaining);
+  out.rumbleX=warning?Math.sin(time*43+phase)*.028*urgency:0;
+  out.rumbleY=warning?Math.sin(time*51+phase*2.1)*.009*urgency:0;
+  out.rumbleZ=warning?Math.cos(time*37+phase*1.7)*.028*urgency:0;
+  const settlePitch=.014+.026*Math.sin(phase);
+  const settleRoll=.014+.026*Math.cos(phase*1.3);
+  out.pitch=warning
+    ?(settlePitch+direction*.018*progress)*(.45+.55*progress)
+    :settlePitch+direction*(.10+.38*sink);
+  out.roll=warning
+    ?(settleRoll-direction*.018*progress)*(.45+.55*progress)
+    :settleRoll-direction*(.08+.30*sink);
+  out.gap=warning?0:sink*.42;
+  return out;
+}
+
 export function standings(players,elapsed){
   return players.map(p=>{
     const time=p.alive?elapsed:p.eliminatedAt;

@@ -149,7 +149,10 @@ export function createWorld(scene) {
     dummy.scale.set(w,h,d);
     dummy.updateMatrix();
     if(!groups.has(geo))groups.set(geo,[]);
-    groups.get(geo).push({owner,matrix:dummy.matrix.clone(),color:new THREE.Color(color)});
+    // Scenery is stored relative to its owner's top surface. Offset into the
+    // tile's centre space so cliffs, trees and the temple can ride a fracture.
+    const offset=new THREE.Matrix4().makeTranslation(0,.6,0).multiply(dummy.matrix);
+    groups.get(geo).push({owner,matrix:dummy.matrix.clone(),offset,color:new THREE.Color(color)});
   }
   for(const [x,z,size] of [[-6,-4,.93],[-4,-6,.72],[6,-4,1],[6,-2,.7],[-8,2,.75]]){
     const owner={x,z};
@@ -184,14 +187,26 @@ export function createWorld(scene) {
     for(const part of parts){
       const {x,z}=part.owner;
       const tile=meshes.get(x/2+','+z/2);
-      const visible=tile?.visible&&Math.hypot(x,z)<zone-.33;
-      const depth=visible?tile.position.y+.6:-12;
-      if(part.depth===depth)continue;
-      part.depth=depth;
-      dummy.matrix.copy(part.matrix);
-      dummy.matrix.elements[12]+=x;
-      dummy.matrix.elements[14]+=z;
-      dummy.matrix.elements[13]+=depth*2;
+      const visible=!!(tile?.visible&&Math.hypot(x,z)<zone-.33);
+      if(visible){
+        tile.updateMatrix();
+        dummy.matrix.copy(tile.matrix).multiply(part.offset);
+      }else{
+        dummy.matrix.copy(part.offset);
+        dummy.matrix.elements[12]+=x;
+        dummy.matrix.elements[14]+=z;
+        dummy.matrix.elements[13]-=24;
+      }
+      const elements=dummy.matrix.elements,last=part.last;
+      let changed=!last;
+      if(!changed){
+        for(let i=0;i<16;i++){
+          if(Math.abs(elements[i]-last[i])>1e-5){changed=true;break}
+        }
+      }
+      if(!changed)continue;
+      if(!last)part.last=new Float32Array(16);
+      part.last.set(elements);
       part.batch.setMatrixAt(part.i,dummy.matrix);
       part.batch.instanceMatrix.needsUpdate=true;
     }
@@ -202,14 +217,37 @@ export function createCollapseEffects(scene) {
   const debrisGeo=new THREE.BoxGeometry(1,1,1), debrisMat=new THREE.MeshStandardMaterial({color:'#d7bb80',roughness:1});
   const dustGeo=new THREE.SphereGeometry(1,6,4), dustMat=new THREE.MeshBasicMaterial({color:'#f5e1b5',transparent:true,opacity:.42,depthWrite:false});
   const splash=new THREE.MeshBasicMaterial({color:'#d6ffff'});
+  const ringGeo=new THREE.RingGeometry(.72,1,32);
+  const ringPool=[],rings=[];
   const fragments=[];
   const pool=[];
+  const MAX_FRAGMENTS=72, MAX_RINGS=10;
   function take(geometry,material){
     const mesh=pool.pop()??new THREE.Mesh(geometry,material);
     mesh.geometry=geometry;
     mesh.material=material;
     mesh.rotation.set(0,0,0);
     return mesh;
+  }
+  function foamRing(x,z,scale=1,life=.75){
+    if(rings.length>=MAX_RINGS){
+      const oldest=rings.shift();
+      scene.remove(oldest.mesh);
+      if(ringPool.length<MAX_RINGS)ringPool.push(oldest.mesh);
+    }
+    let mesh=ringPool.pop();
+    if(!mesh){
+      mesh=new THREE.Mesh(ringGeo,new THREE.MeshBasicMaterial({
+        color:'#d6ffff',transparent:true,opacity:.8,depthWrite:false,side:THREE.DoubleSide
+      }));
+      mesh.rotation.x=-Math.PI/2;
+    }
+    mesh.visible=true;
+    mesh.position.set(x,-1.78,z);
+    mesh.scale.setScalar(scale);
+    mesh.material.opacity=.8;
+    scene.add(mesh);
+    rings.push({mesh,age:0,life,scale});
   }
   function burst(x,z,age=0,impact=false) {
     // The water impact uses the same deadline as the sinking mesh.
@@ -220,10 +258,38 @@ export function createCollapseEffects(scene) {
       scene.add(mesh);
       fragments.push({mesh,vx:0,vy:2.2,vz:0,life:.28-age});
     }
-    if(fragments.length>72)return;
+    if(fragments.length>=MAX_FRAGMENTS)return;
     for(let i=0;i<5;i++){const mesh=take(!impact&&i<3?debrisGeo:dustGeo,!impact&&i<3?debrisMat:dustMat);const size=!impact&&i<3?.25+Math.random()*.25:.28+Math.random()*.28;mesh.scale.setScalar(size);mesh.position.set(x+(Math.random()-.5),impact?.12:-.1,z+(Math.random()-.5));scene.add(mesh);fragments.push({mesh,vx:(Math.random()-.5)*2,vy:1+Math.random()*2,vz:(Math.random()-.5)*2,life:impact?.35:1.2})}
   }
-  function update(dt){for(let i=fragments.length-1;i>=0;i--){const f=fragments[i];f.life-=dt;f.vy-=8*dt;f.mesh.position.x+=f.vx*dt;f.mesh.position.y+=f.vy*dt;f.mesh.position.z+=f.vz*dt;f.mesh.rotation.x+=dt*2;f.mesh.rotation.z+=dt;if(f.life<=0||f.mesh.position.y< -1.9){if(f.mesh.geometry===debrisGeo){
+  // A connected slab enters the lagoon as one event: expanding foam rings,
+  // cliff debris and dust spread across the whole section footprint.
+  function sectionBurst(fracture){
+    const {x,z,radius}=fracture;
+    const ringsAt=[[0,0,1],[.55,0,.5],[-.55,0,.5],[0,.55,.5],[0,-.55,.5],[.38,.38,.42],[-.38,-.38,.42]];
+    for(let i=0;i<ringsAt.length;i++){
+      const [ox,oz,factor]=ringsAt[i];
+      foamRing(x+ox*radius,z+oz*radius,Math.max(.7,radius*factor*.85),.68+(i%3)*.1);
+    }
+    const room=MAX_FRAGMENTS-fragments.length;
+    if(room<=0)return;
+    const count=Math.min(room,Math.min(18,Math.max(8,Math.round(radius*4))));
+    for(let i=0;i<count;i++){
+      const angle=i/count*Math.PI*2+Math.random()*.35;
+      const distance=Math.sqrt(Math.random())*radius*.8;
+      const debris=i%3!==0;
+      const mesh=take(debris?debrisGeo:dustGeo,debris?debrisMat:dustMat);
+      const size=(debris?.22:.34)+Math.random()*.34;
+      mesh.scale.setScalar(size);
+      mesh.position.set(x+Math.cos(angle)*distance,debris?.14:.02,z+Math.sin(angle)*distance);
+      scene.add(mesh);
+      fragments.push({
+        mesh,vx:Math.cos(angle)*(.8+Math.random()*1.7),vy:1.1+Math.random()*2.3,
+        vz:Math.sin(angle)*(.8+Math.random()*1.7),life:debris?1.25:1.0
+      });
+    }
+  }
+  function update(dt){
+    for(let i=fragments.length-1;i>=0;i--){const f=fragments[i];f.life-=dt;f.vy-=8*dt;f.mesh.position.x+=f.vx*dt;f.mesh.position.y+=f.vy*dt;f.mesh.position.z+=f.vz*dt;f.mesh.rotation.x+=dt*2;f.mesh.rotation.z+=dt;if(f.life<=0||f.mesh.position.y< -1.9){if(f.mesh.geometry===debrisGeo){
   f.mesh.geometry=dustGeo;
   f.mesh.material=splash;
   f.mesh.position.y=-1.7;
@@ -235,6 +301,22 @@ export function createCollapseEffects(scene) {
   if(pool.length<80)pool.push(f.mesh);
   fragments[i]=fragments[fragments.length-1];
   fragments.pop();
-}}}}
-  return {burst,update};
+}}}
+    for(let i=rings.length-1;i>=0;i--){
+      const ring=rings[i];
+      ring.age+=dt;
+      const progress=ring.age/ring.life;
+      if(progress>=1){
+        scene.remove(ring.mesh);
+        ring.mesh.visible=false;
+        if(ringPool.length<MAX_RINGS)ringPool.push(ring.mesh);
+        rings[i]=rings[rings.length-1];
+        rings.pop();
+        continue;
+      }
+      ring.mesh.scale.setScalar(ring.scale*(1+progress*2.3));
+      ring.mesh.material.opacity=.8*(1-progress);
+    }
+  }
+  return {burst,sectionBurst,update};
 }

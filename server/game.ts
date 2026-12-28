@@ -32,7 +32,8 @@ function freshShove():Shove {
 }
 type Flight={barSource?:'rotor';barSeq?:number; launchX?:number; launchZ?:number; protectedUntil?:number; barFlight?:boolean; barTime?:number};
 export type Player = Flight & { shove:Shove; fallCause?:string; ack:number; reason:string; id:string; name:string; color:string; x:number; y:number; z:number; vy:number; angle:number; alive:boolean; connected:boolean; grounded:boolean; eliminatedAt:number; coyoteTime:number; jumpBuffer:number; coyoteJump:boolean; jumpSeq:number; bumpCooldown:number; bumpSeq:number; input:{x:number; z:number; jump:boolean}; ready:boolean };
-export type Tile = { id:string; x:number; z:number; status:'solid'|'warning'|'gone'; deadline:number };
+export type Tile = { id:string; x:number; z:number; status:'solid'|'warning'|'gone'; deadline:number; section?:string };
+export type Fracture = { id:string; x:number; z:number; tiles:string[]; deadline:number; start:number; radius:number };
 export type HazardKind = 'wave'|'rocks'|'wind'|'quake';
 export type Phase = 'lobby'|'countdown'|'playing'|'result';
 type Surface = {at?:number;tiles:Tile[],bridge:number,finalIslandCollapseStarted:boolean,zone:number,sweep:number,rotating:boolean};
@@ -124,6 +125,7 @@ export class Game {
   departed:Player[]=[];
   players = new Map<string,Player>(); tiles:Tile[] = []; phase:Phase='lobby'; elapsed=0; countdown=0; zone=11; winner=''; resultReason=''; collapseClock=0;
   finalIslandOrder:string[]=[]; finalIslandIndex=0; finalIslandNextWarning:number=ROUND.island; finalIslandCollapseStarted=false; finalIslandExhausted=false;
+  fractures:Fracture[]=[]; private fractureSeq=0; private warningBatch:Tile[]|null=null;
   // Horizontal flight is integral to simulation, not an extra renderer step.
   get suddenDeath(){return this.elapsed>=SUDDEN_DEATH_START;}
   isFinalPlatformTile(tile:Tile){return Math.hypot(tile.x,tile.z)<=FINAL_PLATFORM_RADIUS;}
@@ -142,6 +144,7 @@ export class Game {
   bridge=0;
   constructor(private random = Math.random) { this.resetTiles(); }
   resetTiles(){
+    this.fractures=[]; this.fractureSeq=0; this.warningBatch=null;
     // Two open coves on the same island. Omitted cells have no support,
     // scenery, hazard targets or planner nodes, even in the lobby.
     const bays=new Set(['-5,-2','-4,-2','-4,-3','-3,-3','-3,-4','-2,-5',
@@ -249,7 +252,7 @@ export class Game {
       }
     }
   }
-  tick(dt=STEP) { if(this.phase==='countdown'){this.countdown-=dt;if(this.countdown<=0)this.phase='playing';return} if(this.phase!=='playing')return; const oldBridge=this.bridge; this.elapsed+=dt; this.zone=getSafeZoneRadius(this.elapsed);
+  tick(dt=STEP) { if(this.phase==='countdown'){this.countdown-=dt;if(this.countdown<=0)this.phase='playing';return} if(this.phase!=='playing')return; const oldBridge=this.bridge; this.elapsed+=dt; this.zone=getSafeZoneRadius(this.elapsed); this.warningBatch=[];
     // Give each quadrant an early, four-second escape cue before the first event.
     if(this.elapsed-dt<ROUND.firstCrack && this.elapsed>=ROUND.firstCrack && this.nextEvent===ROUND.opening){
       for(const tile of this.tiles){
@@ -273,6 +276,7 @@ export class Game {
     this.updateFinalIsland();
     const gust=this.hazard?.kind==='wind'&&this.elapsed>=this.hazard.start ? this.hazard.direction*(1.4+this.elapsed/160) : 0;
     this.collapseClock-=dt; if(!this.hazard&&this.nextEvent-this.elapsed>5&&this.elapsed>10&&this.collapseClock<=0){const candidates=this.tiles.filter(t=>t.status==='solid'&&!this.isFinalPlatformTile(t)&&Math.hypot(t.x,t.z)>2.5&&Math.hypot(t.x,t.z)<this.zone-.2);if(candidates.length){const t=candidates[Math.floor(this.random()*candidates.length)];this.warn(t,ROUND.warning);for(const n of this.tiles) if(n.status==='solid'&&!this.isFinalPlatformTile(n)&&Math.hypot(n.x-t.x,n.z-t.z)<2.1&&this.random()<.3)this.warn(n,4.5)}this.collapseClock=Math.max(1.5,5-this.elapsed/38)}
+    this.commitFractures();
     for(const t of this.tiles) if(t.status==='warning'&&this.elapsed+1e-8>=t.deadline){t.status='gone';if(t.id==='0,0'&&this.finalIslandCollapseStarted)this.finalIslandExhausted=true;}
     let falls=0;
     for(const p of this.players.values()) {if(!p.alive)continue;// Only carry grounded riders over holes. Solid ground takes precedence.
@@ -449,7 +453,7 @@ export class Game {
     const oldStatus=t.status,oldDeadline=t.deadline;
     t.status='warning';
     t.deadline=this.elapsed+seconds;
-    if(finalCollapse)return true;
+    if(finalCollapse){this.queueFracture(t);return true;}
     // Test the cumulative batch, including previously warned footholds.
     for(const player of this.players.values()){
       if(!player.alive||player.y<0)continue;
@@ -469,9 +473,59 @@ export class Game {
       t.deadline=oldDeadline;
       return false;
     }
+    this.queueFracture(t);
     return true;
   }
-  snapshot(){return {standings:this.standings,nextEvent:this.nextEvent,rotating:this.rotating,suddenDeath:this.suddenDeath,finalIslandCollapseStarted:this.finalIslandCollapseStarted,finalIslandIndex:this.finalIslandIndex,finalIslandExhausted:this.finalIslandExhausted,hazard:this.hazard,sweep:this.sweep,bridge:this.bridge,phase:this.phase,elapsed:this.elapsed,countdown:this.countdown,zone:this.zone,winner:this.winner,resultReason:this.resultReason,players:[...this.players.values()],tiles:this.tiles};}
+  private queueFracture(t:Tile){
+    if(t.section){
+      const old=this.fractures.find(f=>f.id===t.section);
+      if(old){
+        old.tiles=old.tiles.filter(id=>id!==t.id);
+        if(!old.tiles.length)this.fractures=this.fractures.filter(f=>f!==old);
+      }
+      delete t.section;
+    }
+    if(this.warningBatch)this.warningBatch.push(t);
+    else{this.warningBatch=[t];this.commitFractures();}
+  }
+  private commitFractures(){
+    const batch=this.warningBatch;this.warningBatch=null;
+    if(!batch?.length)return;
+    const queues=new Map<string,Tile[]>();
+    for(const tile of batch){
+      if(tile.status!=='warning')continue;
+      const key=tile.deadline.toFixed(6);
+      if(!queues.has(key))queues.set(key,[]);
+      const queue=queues.get(key)!;
+      if(!queue.includes(tile))queue.push(tile);
+    }
+    for(const queued of queues.values()){
+      // A landmass fracture is one four-neighbour connected component. Tiles
+      // that merely share a deadline but not an edge stay separate sections.
+      const byPosition=new Map(queued.map(tile=>[tile.x+','+tile.z,tile]));
+      const remaining=new Set(queued);
+      while(remaining.size){
+        const start=remaining.values().next().value as Tile;
+        remaining.delete(start);
+        const stack=[start],component:Tile[]=[];
+        while(stack.length){
+          const tile=stack.pop()!;
+          component.push(tile);
+          for(const [dx,dz] of [[2,0],[-2,0],[0,2],[0,-2]] as const){
+            const neighbor=byPosition.get((tile.x+dx)+','+(tile.z+dz));
+            if(neighbor&&remaining.has(neighbor)){remaining.delete(neighbor);stack.push(neighbor);}
+          }
+        }
+        const x=component.reduce((sum,tile)=>sum+tile.x,0)/component.length;
+        const z=component.reduce((sum,tile)=>sum+tile.z,0)/component.length;
+        const radius=Math.max(1,...component.map(tile=>Math.hypot(tile.x-x,tile.z-z)));
+        const fracture:Fracture={id:'f'+(++this.fractureSeq),x,z,tiles:component.map(tile=>tile.id),deadline:component[0].deadline,start:this.elapsed,radius};
+        this.fractures.push(fracture);
+        for(const tile of component)tile.section=fracture.id;
+      }
+    }
+  }
+  snapshot(){return {standings:this.standings,nextEvent:this.nextEvent,rotating:this.rotating,suddenDeath:this.suddenDeath,finalIslandCollapseStarted:this.finalIslandCollapseStarted,finalIslandIndex:this.finalIslandIndex,finalIslandExhausted:this.finalIslandExhausted,fractures:this.fractures,hazard:this.hazard,sweep:this.sweep,bridge:this.bridge,phase:this.phase,elapsed:this.elapsed,countdown:this.countdown,zone:this.zone,winner:this.winner,resultReason:this.resultReason,players:[...this.players.values()],tiles:this.tiles};}
 }
 
 type RouteStart = Pick<Player,'x'|'y'|'z'|'vy'|'grounded'> & Flight & {coyoteTime?:number};
