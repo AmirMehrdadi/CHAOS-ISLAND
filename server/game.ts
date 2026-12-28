@@ -14,12 +14,21 @@ export function getSafeZoneRadius(elapsed:number) {
 
 }
 export const COLORS = ['#ff765e','#f4c95d','#68d6cb','#b69aff','#ff8fc5','#a8e36a'];
+// Committed directional shove: readable 350 ms wind-up, one decaying burst
+// whose four steps total 1.12 units, steering that bends the slide, a short
+// pair guard against chain hits and a long attacker cooldown. All values are
+// authoritative and shared through snapshots; nothing here is random.
+export const SHOVE = Object.freeze({
+  windup: 7, cooldown: 2.6, guard: 1.35, reach: 2.25, cone: .68,
+  knock: Object.freeze([.44, .32, .22, .14]), steer: .6
+});
 type Shove = {
   windup:number; cooldown:number; facing:number; guard:number;
   dx:number; dz:number; hit:number; queued:boolean; attempts:number; hits:number; dodges:number;
+  hitX:number; hitZ:number; knock:number;
 };
 function freshShove():Shove {
-  return {windup:0,cooldown:0,facing:0,guard:0,dx:0,dz:0,hit:0,attempts:0,hits:0,dodges:0,queued:false};
+  return {windup:0,cooldown:0,facing:0,guard:0,dx:0,dz:0,hit:0,attempts:0,hits:0,dodges:0,queued:false,hitX:0,hitZ:0,knock:0};
 }
 type Flight={barSource?:'rotor';barSeq?:number; launchX?:number; launchZ?:number; protectedUntil?:number; barFlight?:boolean; barTime?:number};
 export type Player = Flight & { shove:Shove; fallCause?:string; ack:number; reason:string; id:string; name:string; color:string; x:number; y:number; z:number; vy:number; angle:number; alive:boolean; connected:boolean; grounded:boolean; eliminatedAt:number; coyoteTime:number; jumpBuffer:number; coyoteJump:boolean; jumpSeq:number; bumpCooldown:number; bumpSeq:number; input:{x:number; z:number; jump:boolean}; ready:boolean };
@@ -37,7 +46,10 @@ export function movePlayer(p:Player,world:Surface,oldBridge:number,gust:number,d
     if(!p.grounded)p.coyoteTime=Math.max(0,p.coyoteTime-dt);
     else p.coyoteTime=.12;
     p.coyoteJump=false;
-    const steering=p.barFlight ? .47 : 1;
+    // Keep full control during a shove slide, but make momentum stronger than
+    // a walking counter-step for its brief duration. A jump cancels the rest.
+    const inShove=p.grounded&&!!p.shove&&(p.shove.dx!==0||p.shove.dz!==0);
+    const steering=p.barFlight ? .47 : inShove ? SHOVE.steer : 1;
     p.x+=(input.x*6*steering+gust*(p.grounded?1:1.35)+(p.barFlight?p.launchX??0:0))*dt;
     p.z+=(input.z*6*steering+(p.barFlight?p.launchZ??0:0))*dt;
     if(p.barFlight){
@@ -301,9 +313,9 @@ export class Game {
         action.windup=0;
       }else if(action.queued&&action.cooldown===0){
         action.facing=player.angle;
-        action.windup=7;
+        action.windup=SHOVE.windup;
         action.attempts++;
-        action.cooldown=2.6;
+        action.cooldown=SHOVE.cooldown;
       }else if(action.windup>0&&--action.windup===0){
         strikes.push(player);
       }
@@ -313,7 +325,7 @@ export class Game {
       const action=target.shove;
       if(!target.grounded&&target.y>0&&strikes.some(a=>{
         const x=target.x-a.x,z=target.z-a.z,d=Math.hypot(x,z);
-        return d>.001&&d<=2.25&&x*Math.sin(a.shove.facing)+z*Math.cos(a.shove.facing)>=d*.68;
+        return d>.001&&d<=SHOVE.reach&&x*Math.sin(a.shove.facing)+z*Math.cos(a.shove.facing)>=d*SHOVE.cone;
       }))action.dodges++;
       if(action.guard===0&&target.grounded){
         let x=0,z=0;
@@ -322,33 +334,43 @@ export class Game {
           if(target===attacker)continue;
           const dx=target.x-attacker.x,dz=target.z-attacker.z;
           const distance=Math.hypot(dx,dz);
-          if(distance>2.25||distance<.001)continue;
+          if(distance>SHOVE.reach||distance<.001)continue;
           const angle=attacker.shove.facing;
-          if(dx*Math.sin(angle)+dz*Math.cos(angle)<distance*.68)continue;
+          if(dx*Math.sin(angle)+dz*Math.cos(angle)<distance*SHOVE.cone)continue;
           sources.push(attacker);
           x+=dx/distance;
           z+=dz/distance;
         }
         const length=Math.hypot(x,z);
         if(length>.001){
-          const strength=.28/Math.max(1,length);
-          action.dx=x*strength;
-          action.dz=z*strength;
+          // Normalise combined gank directions: multiple simultaneous strikes
+          // still count as one hit and never stack impulses.
+          action.hitX=x/length;
+          action.hitZ=z/length;
+          action.knock=0;
+          action.dx=action.hitX*SHOVE.knock[0];
+          action.dz=action.hitZ*SHOVE.knock[0];
           action.hit++;
           for(const attacker of sources)attacker.shove.hits++;
-          action.guard=1.35;
+          action.guard=SHOVE.guard;
         }
       }
     }
-    // Four short, steerable steps. Jumping cancels residual drift.
+    // Four decaying, steerable steps front-loaded into the first 50 ms.
+    // Jumping cancels residual drift; guard blocks chain hits.
     for(const p of alive){
       const action=p.shove;
-      if(!p.grounded||action.guard<1.2-1e-8){
+      if(!p.grounded||action.guard<1.2-1e-8||action.knock>=SHOVE.knock.length){
         action.dx=action.dz=0;
         continue;
       }
-      p.x+=action.dx;
-      p.z+=action.dz;
+      const step=SHOVE.knock[action.knock];
+      p.x+=action.hitX*step;
+      p.z+=action.hitZ*step;
+      action.knock++;
+      const next=SHOVE.knock[action.knock];
+      if(next===undefined)action.dx=action.dz=0;
+      else{action.dx=action.hitX*next;action.dz=action.hitZ*next;}
       if(!this.hasSupport(p.x,p.z)){
         p.grounded=false;
         p.fallCause='Shoved off';

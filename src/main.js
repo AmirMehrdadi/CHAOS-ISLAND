@@ -18,7 +18,7 @@ function receive(snapshot){
   renderState();
 }
 import { hazardView } from './hazards.js';
-import { Game } from '../server/game.ts';
+import { Game, SHOVE } from '../server/game.ts';
 import * as THREE from 'three';
 import { Client } from '@colyseus/sdk';
 import './style.css';
@@ -249,7 +249,7 @@ function avatar(p) {
   oval(scarf,0,1.08,0,.49,.11,.44);
   oval(scarf,-.41,1.07,-.15,.16,.15,.16);
   g.userData.tail=oval(scarf,-.47,1.03,-.39,.12,.08,.32);
-  const arc=new THREE.Mesh(arcGeometry,arcMaterial);
+  const arc=new THREE.Mesh(arcGeometry,arcMaterial.clone());
   arc.visible=false;
   scene.add(arc);
   g.userData.arc=arc;
@@ -286,7 +286,7 @@ function strikeFeedback(player,elapsed){
     };
     if(action.windup&&!lastStrike.windup)confirm('AIM LOCKED','charge');
     if(action.hits>lastStrike.hits||lastStrike.windup&&!action.windup&&action.cooldown){
-      if(action.hits>lastStrike.hits)confirm('SHOVE HIT','strike');
+      if(action.hits>lastStrike.hits){confirm('SHOVE HIT','strike');shake=Math.max(shake,.18);}
       else confirm(player.grounded?'MISSED':'CANCELLED','miss');
     }
     if(action.dodges>lastStrike.dodges)confirm('NICE DODGE!','dodge');
@@ -613,9 +613,14 @@ if(phase==='countdown'&&previousPhase!=='countdown'){
   for(const g of avatars.values()){
     g.userData.barSeq=0;
     g.userData.impact=0;
+    g.userData.hit=0;
+    g.userData.hits=0;
+    g.userData.bump=0;
+    g.userData.hitX=0;
+    g.userData.hitZ=0;
   }
 }previousPhase=phase;
-const ids=new Set(players.map(p=>p.id));for(const [id,g] of avatars)if(!ids.has(id)){g.userData.body?.dispose();scene.remove(g);scene.remove(g.userData.arc);scene.remove(g.userData.label);g.userData.label.material.map.dispose();g.userData.label.material.dispose();if(g.userData.shadow)scene.remove(g.userData.shadow);
+const ids=new Set(players.map(p=>p.id));for(const [id,g] of avatars)if(!ids.has(id)){g.userData.body?.dispose();scene.remove(g);scene.remove(g.userData.arc);g.userData.arc.material?.dispose();scene.remove(g.userData.label);g.userData.label.material.map.dispose();g.userData.label.material.dispose();if(g.userData.shadow)scene.remove(g.userData.shadow);
 g.traverse(part=>{
 
   if(part.isMesh&&part.geometry!==bodyGeometry) part.geometry.dispose();
@@ -670,9 +675,12 @@ if(pushButton.textContent!==label)pushButton.textContent=label;
 pushButton.classList.toggle('cooling',cooldown>0);
 const duel=$('#duel');
 if(phase==='playing'&&local?.alive){
-  const rival=players.find(p=>p.alive&&p.id!==local.id&&p.shove?.windup&&
-    Math.hypot(p.x-local.x,p.z-local.z)<2.9&&
-    (local.x-p.x)*Math.sin(p.shove.facing)+(local.z-p.z)*Math.cos(p.shove.facing)>0);
+  const rival=players.find(p=>{
+    if(!p.alive||p.id===local.id||!p.shove?.windup)return false;
+    const dx=local.x-p.x,dz=local.z-p.z,distance=Math.hypot(dx,dz);
+    return distance<SHOVE.reach+.45&&
+      dx*Math.sin(p.shove.facing)+dz*Math.cos(p.shove.facing)>=distance*(SHOVE.cone-.08);
+  });
   const response=strikeFeedback(local,state.elapsed);
   const hint=local.barFlight?'SWEPT!':rival?'DODGE!':local.shove?.windup?'PUSH!':response|| (cooldown>0?label:touchInput.matches?'SHOVE':'E · SHOVE');
   if(duel.textContent!==hint)duel.textContent=hint;
@@ -883,6 +891,11 @@ arc.visible=!!(p.alive&&p.shove?.windup&&state.phase==='playing');
 if(arc.visible){
   arc.position.set(p.x,.075,p.z);
   arc.rotation.y=p.shove.facing;
+  // The committed cone charges from amber to hot orange over its 350 ms.
+  const charge=Math.max(0,Math.min(1,1-p.shove.windup/SHOVE.windup));
+  arc.scale.setScalar(1+(reducedMotion.matches?0:Math.sin(now*.05)*.04));
+  arc.material.opacity=.55+.4*charge;
+  arc.material.color.set(charge>=.7?'#ff5b2a':charge>=.35?'#ff8a2e':'#ffb84d');
 }
 // Only authoritative snapshots trigger the impact. A late join sets a baseline.
 if((p.barSeq??0)!==g.userData.barSeq){
@@ -895,9 +908,18 @@ if((p.barSeq??0)!==g.userData.barSeq){
 }
 g.userData.impact=Math.max(0,(g.userData.impact||0)-dt);
 if(p.shove&&p.shove.hit!==g.userData.hit){
-  if(g.userData.hit!==undefined&&p.alive){
+  if(g.userData.hit!==undefined&&p.shove.hit>g.userData.hit&&p.alive){
     g.userData.bump=.22;
-    if(p.id===room?.sessionId)audio.play('bump');
+    g.userData.hitX=p.shove.hitX??0;
+    g.userData.hitZ=p.shove.hitZ??0;
+    g.userData.impact=Math.max(g.userData.impact||0,.3);
+    if(!reducedMotion.matches){
+      effects.burst(p.x-(p.shove.hitX||0)*.28,p.z-(p.shove.hitZ||0)*.28,.2,true);
+    }
+    if(p.id===room?.sessionId){
+      audio.play('bump');
+      shake=Math.max(shake,.3);
+    }
   }
   g.userData.hit=p.shove.hit;
 }
@@ -907,7 +929,12 @@ if(g.userData.airborne&&p.grounded){
 }
 g.userData.airborne=!p.grounded;
 g.userData.landing=Math.max(0,(g.userData.landing||0)-dt);
-g.rotation.x=reducedMotion.matches?0:p.shove?.windup?-.24:Math.min(.16,Math.hypot(p.input?.x||0,p.input?.z||0)*.15);
+const hitTime=Math.min(1,(g.userData.bump||0)/.22);
+const hitX=g.userData.hitX||0,hitZ=g.userData.hitZ||0;
+const hitForward=hitX*Math.sin(target.angle)+hitZ*Math.cos(target.angle);
+const hitSide=hitX*Math.cos(target.angle)-hitZ*Math.sin(target.angle);
+const runLean=Math.min(.16,Math.hypot(p.input?.x||0,p.input?.z||0)*.15);
+g.rotation.x=reducedMotion.matches?0:p.shove?.windup?-.24:runLean-hitForward*hitTime*.2;
 
 const rescue=g.userData.rescue||0;
 g.userData.rescue=Math.max(0,rescue-dt);
@@ -917,9 +944,12 @@ if(!reducedMotion.matches){
   g.userData.tail.scale.z=.32+rescue*.75;
 }
 g.position.set(target.x,target.y,target.z);
-const turn=target.angle-g.rotation.y;
+if(!reducedMotion.matches&&hitTime>0)g.position.y+=Math.sin((1-hitTime)*Math.PI)*.12;
+// Lock the silhouette to the committed shove direction during wind-up.
+const face=state?.phase==='playing'&&p.shove?.windup?p.shove.facing:target.angle;
+const turn=face-g.rotation.y;
 g.rotation.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*Math.min(1,dt*14);
-g.rotation.z=reducedMotion.matches?0:THREE.MathUtils.damp(g.rotation.z,(p.y<-.5?.45:0)+(g.userData.bump>0?-.22:0),6,dt);g.userData.bump=Math.max(0,(g.userData.bump||0)-dt);const moving=Math.hypot(p.input?.x||0,p.input?.z||0)>.1;const bounce=p.grounded&&moving?Math.sin(now*.012)*.045:0;const stride=moving?Math.sin(now*.018)*.16:0;
+g.rotation.z=reducedMotion.matches?0:THREE.MathUtils.damp(g.rotation.z,(p.y<-.5?.45:0)-hitSide*hitTime*.24,6,dt);g.userData.bump=Math.max(0,(g.userData.bump||0)-dt);const moving=Math.hypot(p.input?.x||0,p.input?.z||0)>.1;const bounce=p.grounded&&moving?Math.sin(now*.012)*.045:0;const stride=moving?Math.sin(now*.018)*.16:0;
 const [left,right]=g.userData.feet;
 g.userData.tail.rotation.x=reducedMotion.matches?0:stride*1.6;
 const guard=p.shove?.guard||0;
