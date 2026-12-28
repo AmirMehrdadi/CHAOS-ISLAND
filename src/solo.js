@@ -78,6 +78,7 @@ export function updateBots(game, bots, difficulty = 'Normal') {
   const expert = difficulty === 'INSANE';
   const profile = LEVELS[difficulty] || LEVELS.Normal;
   const tickNow = Math.round(game.elapsed / STEP);
+  const finalDuel = game.elapsed >= ROUND.island;
   bots.forEach((id, index) => {
     const bot = game.players.get(id);
     if (!bot?.alive) return;
@@ -119,8 +120,9 @@ export function updateBots(game, bots, difficulty = 'Normal') {
       return;
     }
 
-    // Read an incoming shove and jump it. Normal guesses, Hard and INSANE read
-    // the first windup tick; Easy never anticipates.
+    // Read an incoming shove: jump it in the midgame, but in the final
+    // showdown a committed strike catches an airborne rider, so sidestep onto
+    // reachable solid terrain instead. Higher tiers read the first windup tick.
     if (profile.dodge > 0 && bot.grounded && !danger && game.elapsed > 2) {
       for (const rival of game.players.values()) {
         if (!rival.alive || rival === bot || rival.shove.windup !== 7) continue;
@@ -130,13 +132,38 @@ export function updateBots(game, bots, difficulty = 'Normal') {
         if (dx * Math.sin(rival.shove.facing) + dz * Math.cos(rival.shove.facing) <= .6 * distance) continue;
         if (chance(tickNow + index * 17, 91) > profile.dodge) continue;
         plans.delete(bot);
+        if (finalDuel) {
+          const facing = rival.shove.facing;
+          const surge = duelSurge(game.elapsed);
+          const outerExists = game.tiles.some(tile => tile.status === 'solid' &&
+            Math.hypot(tile.x, tile.z) > 1.5 && Math.hypot(tile.x, tile.z) < game.zone);
+          let chosen = null, best = -Infinity;
+          for (const option of [
+            { x: -Math.cos(facing), z: Math.sin(facing) },
+            { x: Math.cos(facing), z: -Math.sin(facing) }
+          ]) {
+            const nx = bot.x + option.x * .65, nz = bot.z + option.z * .65;
+            const tile = game.tiles.find(tile => tile.status === 'solid' &&
+              Math.abs(tile.x - nx) <= 1 && Math.abs(tile.z - nz) <= 1);
+            if (!tile || Math.hypot(nx, nz) > game.zone - .06) continue;
+            const center = Math.abs(nx) <= 1 && Math.abs(nz) <= 1;
+            if ((surge.warning || surge.active) && outerExists && center) continue;
+            const score = game.zone - Math.hypot(nx, nz) - Math.hypot(nx - rival.x, nz - rival.z) * .05;
+            if (score > best) { best = score; chosen = option; }
+          }
+          if (chosen) {
+            game.input(id, { x: chosen.x, z: chosen.z, jump: false });
+            return;
+          }
+          continue;
+        }
         game.input(id, { x: 0, z: 0, jump: true });
         return;
       }
     }
 
-    // Time a shove at a vulnerable grounded rival. The bot turns toward the
-    // predicted landing of its windup; guards and airborne targets waste no hit.
+    // Time a shove at a vulnerable rival. The bot turns toward the predicted
+    // landing of its windup; guards and recovering bar-flight targets waste no hit.
     if (bot.grounded && !danger && game.elapsed > 2 && !bot.shove.cooldown &&
         (tickNow + index * 3) % profile.shoveEvery === 0 &&
         chance(tickNow + index * 31, 23) <= profile.shoveChance) {
@@ -144,7 +171,8 @@ export function updateBots(game, bots, difficulty = 'Normal') {
       for (const rival of game.players.values()) {
         if (rival === bot || !rival.alive) continue;
         if (!profile.shoveHuman && !bots.includes(rival.id)) continue;
-        if (profile.skipGuarded && (rival.shove.guard > 0 || !rival.grounded)) continue;
+        if (profile.skipGuarded && (rival.shove.guard > 0 ||
+            (!rival.grounded && !(finalDuel && !rival.barFlight)))) continue;
         const dx = rival.x - bot.x, dz = rival.z - bot.z;
         const distance = Math.hypot(dx, dz);
         if (distance > profile.shoveRange || distance < .001) continue;
@@ -189,7 +217,7 @@ export function updateBots(game, bots, difficulty = 'Normal') {
       return;
     }
 
-    const finalIsland = game.elapsed >= ROUND.island;
+    const finalIsland = finalDuel;
     let x = 0, z = 0;
     const offsets = new Map();
     if (finalIsland && !danger) {

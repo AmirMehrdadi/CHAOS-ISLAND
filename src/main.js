@@ -1,5 +1,5 @@
 const formatClock=seconds=>String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
-import { ROUND, arenaAspect, cameraFit, duelSurge } from './round.js';
+import { ROUND, arenaAspect, cameraFit } from './round.js';
 import { Quality } from './quality.js';
 import { clipGround } from './presentation.js';
 import { Motion } from './motion.js';
@@ -18,6 +18,7 @@ function receive(snapshot){
   renderState();
 }
 import { hazardView } from './hazards.js';
+import { finalGuidance } from './guidance.js';
 import { Game, SHOVE } from '../server/game.ts';
 import * as THREE from 'three';
 import { Client } from '@colyseus/sdk';
@@ -660,13 +661,17 @@ avatars.delete(id)}for(const p of players){let g=avatars.get(p.id);if(!g){g=avat
   audio.play('nearMiss');
   g.userData.rescue=Math.max(g.userData.rescue||0,.46);
   momentText='NEAR MISS!';momentUntil=state.elapsed+.85;
+  if(!reducedMotion.matches)effects.touchdown(p.x,p.z,.45);
 }if(event==='clutch'){
   audio.play('clutch');
   g.userData.rescue=Math.max(g.userData.rescue||0,.55);
   g.userData.landing=Math.max(g.userData.landing||0,.28);
   momentText='CLUTCH LANDING!';momentUntil=state.elapsed+.95;
-  if(!reducedMotion.matches)effects.impact(p.x,p.z,0,0,.7);
-}if(event==='land')audio.play('land');if(event==='bump'){audio.play('bump');shake=Math.max(shake,.14);g.userData.bump=.18}if(event==='eliminated'&&!(phase==='result'&&!state.winner)){audio.play('eliminated');shake=.5}}}g.userData.target=p;g.visible=phase==='result'?p.id===state.winner:p.alive}
+  if(!reducedMotion.matches)effects.touchdown(p.x,p.z,1.15);
+}if(event==='land'){
+  audio.play('land');
+  if(state.elapsed>=ROUND.island&&!reducedMotion.matches)effects.touchdown(p.x,p.z,.65);
+}if(event==='bump'){audio.play('bump');shake=Math.max(shake,.14);g.userData.bump=.18}if(event==='eliminated'&&!(phase==='result'&&!state.winner)){audio.play('eliminated');shake=.5}}}g.userData.target=p;g.visible=phase==='result'?p.id===state.winner:p.alive}
 for(const t of tiles){let m=tileMeshes.get(t.id);if(!m){m=new THREE.Mesh(tileGeo,groundMaterial);m.position.set(t.x,-.6,t.z);const crack=new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-.7,.606,-.55),new THREE.Vector3(-.15,.606,-.12),new THREE.Vector3(-.15,.606,-.12),new THREE.Vector3(.05,.606,.22),new THREE.Vector3(.05,.606,.22),new THREE.Vector3(.7,.606,.6),new THREE.Vector3(.05,.606,.22),new THREE.Vector3(.5,.606,-.3)]),new THREE.LineBasicMaterial({color:'#663f2c'}));crack.visible=false;m.add(crack);m.userData.crack=crack;
 const border=new THREE.LineSegments(warningEdge,outline);
 border.visible=false;
@@ -684,24 +689,29 @@ if(tiles.some(t=>tileMeshes.get(t.id).userData.batched!==t.status)){
   vegetationDirty=true;
 }
 world.coastline(tiles,state.zone);
-const cue=drawHazards(state,avatars);
+const hazardCue=drawHazards(state,avatars);
+const finalLocal=state.finalIslandCollapseStarted&&phase==='playing'&&local?.alive;
+const finalWarning=finalLocal?finalGuidance(state,local,fractureById):'';
+// During the final showdown the local #danger alert carries the single
+// actionable instruction. Keep the global status cue generic so a rider on a
+// safe outer tile is never told to leave the center.
+const cue=finalLocal?baseCue:hazardCue;
 if(phase==='playing'&&state.elapsed>=ROUND.cape&&state.elapsed<ROUND.cape+ROUND.warning){
   for(const t of tiles)if(t.status==='warning'&&Math.abs(t.deadline-ROUND.cape-ROUND.warning)<.06)tileMeshes.get(t.id).material=tileQuake;
 }
 if(phase==='playing'&&local?.alive){
-  const edge=state.zone-Math.hypot(local.x,local.z);
-  const warning=tiles.find(t=>t.status==='warning'&&Math.abs(local.x-t.x)<1&&Math.abs(local.z-t.z)<1);
-  const section=warning?.section?fractureById.get(warning.section):null;
-  const surgeAvailable=tiles.some(t=>t.status==='solid'&&Math.hypot(t.x,t.z)>1.5&&Math.hypot(t.x,t.z)<state.zone);
-  const surge=state.elapsed>=ROUND.island&&surgeAvailable?duelSurge(state.elapsed):null;
-  const center=Math.abs(local.x)<=1&&Math.abs(local.z)<=1;
-  const surgeMessage=center&&surge?.active?'PIVOT SURGE · MOVE OFF CENTER'
-    :center&&surge?.warning?'PIVOT SURGE · LEAVE CENTER IN '+Math.max(0,Math.ceil(surge.remaining))+'s':'';
-  const message=warning?section&&section.tiles.length>1
-    ?'LANDMASS FRACTURE · '+section.tiles.length+' TILES · SINK IN '+Math.max(0,Math.ceil(warning.deadline-state.elapsed))+'s'
-    :'CRACK UNDER YOU · MOVE IN '+Math.max(0,Math.ceil(warning.deadline-state.elapsed))+'s'
-    :surgeMessage||(edge<.65?'RING EDGE · MOVE INWARD':'');
-  if($('#danger').textContent!==message)$('#danger').textContent=message;
+  if(state.finalIslandCollapseStarted){
+    if($('#danger').textContent!==finalWarning)$('#danger').textContent=finalWarning;
+  }else{
+    const edge=state.zone-Math.hypot(local.x,local.z);
+    const warning=tiles.find(t=>t.status==='warning'&&Math.abs(local.x-t.x)<1&&Math.abs(local.z-t.z)<1);
+    const section=warning?.section?fractureById.get(warning.section):null;
+    const message=warning?section&&section.tiles.length>1
+      ?'LANDMASS FRACTURE · '+section.tiles.length+' TILES · SINK IN '+Math.max(0,Math.ceil(warning.deadline-state.elapsed))+'s'
+      :'CRACK UNDER YOU · MOVE IN '+Math.max(0,Math.ceil(warning.deadline-state.elapsed))+'s'
+      :(edge<.65?'RING EDGE · MOVE INWARD':'');
+    if($('#danger').textContent!==message)$('#danger').textContent=message;
+  }
 }else if($('#danger').textContent)$('#danger').textContent='';
 const alert=$('#phase');
 const cooldown=local?.shove?.cooldown||0;
@@ -719,7 +729,7 @@ if(phase==='playing'&&local?.alive){
   const response=strikeFeedback(local,state.elapsed);
   const moment=state.elapsed<momentUntil?momentText:'';
   const flight=local.barFlight?(local.barSource==='pivot'?'BLASTED!':'SWEPT!'):'';
-  const hint=flight|| (rival?'DODGE!':local.shove?.windup?'PUSH!':moment||response) || (cooldown>0?label:touchInput.matches?'SHOVE':'E · SHOVE');
+  const hint=flight|| (rival?(state.elapsed>=ROUND.island?'SIDESTEP!':'DODGE!'):local.shove?.windup?'PUSH!':moment||response) || (cooldown>0?label:touchInput.matches?'SHOVE':'E · SHOVE');
   if(duel.textContent!==hint)duel.textContent=hint;
 }else {lastStrike=null;feedbackUntil=0;momentText='';momentUntil=0;if(duel.textContent)duel.textContent='';}
 root.classList.toggle('round-live',phase==='playing'||phase==='countdown');

@@ -370,6 +370,10 @@ export class Game {
   private resolveShoves(alive:Player[]){
     // Collect strikes before applying any impulses. Movement and jump resolve first.
     const strikes:Player[]=[];
+    // In the final showdown a committed shove catches an airborne rider, so a
+    // sidestep or leaving the cone replaces the midgame jump dodge. The bar and
+    // pivot surge still demand movement and jumps, keeping those choices live.
+    const finalDuel=this.elapsed>=ROUND.island;
     for(const player of alive){
       const action=player.shove;
       action.cooldown=Math.max(0,action.cooldown-STEP);
@@ -391,8 +395,8 @@ export class Game {
       if(!target.grounded&&target.y>0&&strikes.some(a=>{
         const x=target.x-a.x,z=target.z-a.z,d=Math.hypot(x,z);
         return d>.001&&d<=SHOVE.reach&&x*Math.sin(a.shove.facing)+z*Math.cos(a.shove.facing)>=d*SHOVE.cone;
-      }))action.dodges++;
-      if(action.guard===0&&target.grounded){
+      })&&(!finalDuel||target.barFlight))action.dodges++;
+      if(action.guard===0&&(target.grounded||(finalDuel&&!target.barFlight))){
         let x=0,z=0;
         const sources:Player[]=[];
         for(const attacker of strikes){
@@ -425,7 +429,7 @@ export class Game {
     // Jumping cancels residual drift; guard blocks chain hits.
     for(const p of alive){
       const action=p.shove;
-      if(!p.grounded||action.guard<1.2-1e-8||action.knock>=SHOVE.knock.length){
+      if((!p.grounded&&(!finalDuel||p.barFlight))||action.guard<1.2-1e-8||action.knock>=SHOVE.knock.length){
         action.dx=action.dz=0;
         continue;
       }

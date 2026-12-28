@@ -262,8 +262,8 @@ export function createCollapseEffects(scene) {
     if(fragments.length>=MAX_FRAGMENTS)return;
     for(let i=0;i<5;i++){const mesh=take(!impact&&i<3?debrisGeo:dustGeo,!impact&&i<3?debrisMat:dustMat);const size=!impact&&i<3?.25+Math.random()*.25:.28+Math.random()*.28;mesh.scale.setScalar(size);mesh.position.set(x+(Math.random()-.5),impact?.12:-.1,z+(Math.random()-.5));scene.add(mesh);fragments.push({mesh,vx:(Math.random()-.5)*2,vy:1+Math.random()*2,vz:(Math.random()-.5)*2,life:impact?.35:1.2})}
   }
-  // Directional impact burst for rotor launches, pivot blasts, shove hits and
-  // clutch landings. Shares the bounded fragment and ring pools with every
+  // Directional impact burst for rotor launches, pivot blasts and shove hits.
+  // Shares the bounded fragment and ring pools with every
   // other effect, and never changes authoritative physics.
   function impact(x,z,dx=0,dz=0,power=1){
     const hasDirection=Math.hypot(dx,dz)>.0001;
@@ -344,5 +344,11 @@ export function createCollapseEffects(scene) {
       ring.mesh.material.opacity=.8*(1-progress);
     }
   }
-  return {burst,impact,sectionBurst,update};
+  // A compact ripple for final-island landings and near misses. It reuses the
+  // bounded ring pool and never adds debris, keeping close-call feedback clear.
+  function touchdown(x,z,power=.7){
+    foamRing(x,z,.20+.20*power,.24+.08*power,.075,'#ffe7ae');
+    if(power>=1)foamRing(x,z,.10+.14*power,.30,.055,'#fff4d0');
+  }
+  return {burst,impact,touchdown,sectionBurst,update};
 }
