@@ -1,5 +1,5 @@
 const formatClock=seconds=>String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
-import { ROUND, arenaAspect, cameraFit } from './round.js';
+import { ROUND, arenaAspect, cameraFit, duelSurge } from './round.js';
 import { Quality } from './quality.js';
 import { clipGround } from './presentation.js';
 import { Motion } from './motion.js';
@@ -296,7 +296,7 @@ function avatar(p) {
   scene.add(g);
   return g}
 let previousHudPhase='';
-let lastStrike,feedback='',feedbackUntil=0;
+let lastStrike,feedback='',feedbackUntil=0,momentText='',momentUntil=0;
 function strikeFeedback(player,elapsed){
   const action=player.shove;
   if(lastStrike){
@@ -633,8 +633,10 @@ if(phase==='result'){$('#resultTitle').textContent=state.winner===room.sessionId
 if(state.winner&&phase==='result'&&previousPhase!=='result')audio.play(state.winner===room.sessionId?'victory':'defeat');
 if(phase==='countdown'&&previousPhase!=='countdown'){
   wasGone.clear();wasWarn.clear();warnedSections.clear();splashedSections.clear();
+  momentText='';momentUntil=0;
   for(const g of avatars.values()){
     g.userData.barSeq=0;
+    g.userData.pivotSeq=0;
     g.userData.impact=0;
     g.userData.hit=0;
     g.userData.hits=0;
@@ -652,7 +654,18 @@ g.traverse(part=>{
 });
 avatars.delete(id)}for(const p of players){let g=avatars.get(p.id);if(!g){g=avatar(p);avatars.set(p.id,g)}const old=g.userData.target;if(p.id===room.sessionId){for(const event of playerFeedback(old,p)){if(event==='jump')audio.play('jump');if(event==='edgeJump'){
   audio.play('edgeJump');
-  g.userData.rescue=.32;
+  g.userData.rescue=Math.max(g.userData.rescue||0,.38);
+  momentText='EDGE SAVE!';momentUntil=state.elapsed+.85;
+}if(event==='nearMiss'){
+  audio.play('nearMiss');
+  g.userData.rescue=Math.max(g.userData.rescue||0,.46);
+  momentText='NEAR MISS!';momentUntil=state.elapsed+.85;
+}if(event==='clutch'){
+  audio.play('clutch');
+  g.userData.rescue=Math.max(g.userData.rescue||0,.55);
+  g.userData.landing=Math.max(g.userData.landing||0,.28);
+  momentText='CLUTCH LANDING!';momentUntil=state.elapsed+.95;
+  if(!reducedMotion.matches)effects.impact(p.x,p.z,0,0,.7);
 }if(event==='land')audio.play('land');if(event==='bump'){audio.play('bump');shake=Math.max(shake,.14);g.userData.bump=.18}if(event==='eliminated'&&!(phase==='result'&&!state.winner)){audio.play('eliminated');shake=.5}}}g.userData.target=p;g.visible=phase==='result'?p.id===state.winner:p.alive}
 for(const t of tiles){let m=tileMeshes.get(t.id);if(!m){m=new THREE.Mesh(tileGeo,groundMaterial);m.position.set(t.x,-.6,t.z);const crack=new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-.7,.606,-.55),new THREE.Vector3(-.15,.606,-.12),new THREE.Vector3(-.15,.606,-.12),new THREE.Vector3(.05,.606,.22),new THREE.Vector3(.05,.606,.22),new THREE.Vector3(.7,.606,.6),new THREE.Vector3(.05,.606,.22),new THREE.Vector3(.5,.606,-.3)]),new THREE.LineBasicMaterial({color:'#663f2c'}));crack.visible=false;m.add(crack);m.userData.crack=crack;
 const border=new THREE.LineSegments(warningEdge,outline);
@@ -679,10 +692,15 @@ if(phase==='playing'&&local?.alive){
   const edge=state.zone-Math.hypot(local.x,local.z);
   const warning=tiles.find(t=>t.status==='warning'&&Math.abs(local.x-t.x)<1&&Math.abs(local.z-t.z)<1);
   const section=warning?.section?fractureById.get(warning.section):null;
+  const surgeAvailable=tiles.some(t=>t.status==='solid'&&Math.hypot(t.x,t.z)>1.5&&Math.hypot(t.x,t.z)<state.zone);
+  const surge=state.elapsed>=ROUND.island&&surgeAvailable?duelSurge(state.elapsed):null;
+  const center=Math.abs(local.x)<=1&&Math.abs(local.z)<=1;
+  const surgeMessage=center&&surge?.active?'PIVOT SURGE · MOVE OFF CENTER'
+    :center&&surge?.warning?'PIVOT SURGE · LEAVE CENTER IN '+Math.max(0,Math.ceil(surge.remaining))+'s':'';
   const message=warning?section&&section.tiles.length>1
     ?'LANDMASS FRACTURE · '+section.tiles.length+' TILES · SINK IN '+Math.max(0,Math.ceil(warning.deadline-state.elapsed))+'s'
     :'CRACK UNDER YOU · MOVE IN '+Math.max(0,Math.ceil(warning.deadline-state.elapsed))+'s'
-    :edge<.65?'RING EDGE · MOVE INWARD':'';
+    :surgeMessage||(edge<.65?'RING EDGE · MOVE INWARD':'');
   if($('#danger').textContent!==message)$('#danger').textContent=message;
 }else if($('#danger').textContent)$('#danger').textContent='';
 const alert=$('#phase');
@@ -699,9 +717,11 @@ if(phase==='playing'&&local?.alive){
       dx*Math.sin(p.shove.facing)+dz*Math.cos(p.shove.facing)>=distance*(SHOVE.cone-.08);
   });
   const response=strikeFeedback(local,state.elapsed);
-  const hint=local.barFlight?'SWEPT!':rival?'DODGE!':local.shove?.windup?'PUSH!':response|| (cooldown>0?label:touchInput.matches?'SHOVE':'E · SHOVE');
+  const moment=state.elapsed<momentUntil?momentText:'';
+  const flight=local.barFlight?(local.barSource==='pivot'?'BLASTED!':'SWEPT!'):'';
+  const hint=flight|| (rival?'DODGE!':local.shove?.windup?'PUSH!':moment||response) || (cooldown>0?label:touchInput.matches?'SHOVE':'E · SHOVE');
   if(duel.textContent!==hint)duel.textContent=hint;
-}else {lastStrike=null;feedbackUntil=0;if(duel.textContent)duel.textContent='';}
+}else {lastStrike=null;feedbackUntil=0;momentText='';momentUntil=0;if(duel.textContent)duel.textContent='';}
 root.classList.toggle('round-live',phase==='playing'||phase==='countdown');
 if(phase!==previousHudPhase){
   previousHudPhase=phase;
@@ -873,26 +893,34 @@ for(const mesh of tileMeshes.values()){
   mesh.userData.stable=tile.status==='solid';
   if(tile.status==='gone'&&!mesh.visible&&mesh.userData.splashed)continue;
   const section=tile.section?fractureById.get(tile.section):null;
-  // Connected slabs share one coherent transform. Single-tile warnings keep
-  // the original collapse pose used by the final island and QA contracts.
-  const shared=section&&section.tiles.length>1?sectionPose(section,time,mesh.userData.sectionPose??={}):null;
+  // Connected slabs share one coherent transform and a one-second visible
+  // sink. Single-tile warnings keep the original collapse pose used by the
+  // final island and QA contracts. Authoritative support ends at the deadline
+  // in both paths; only the presentation descent is longer for slabs.
+  const connected=!!section&&section.tiles.length>1;
+  const shared=connected?sectionPose(section,time,mesh.userData.sectionPose??={}):null;
   const pose=collapse(tile.status,tile.deadline,time,mesh.userData.pose??={});
-  mesh.visible=pose.visible;
-  if(tile.status!=='solid'&&pose.visible)movingTile=true;
-  mesh.userData.border.visible=pose.supported&&tile.status==='warning';
+  const supported=shared?shared.warning:pose.supported;
+  const visible=shared?shared.sink<1:pose.visible;
+  const depth=shared?shared.sink*2.6:pose.depth;
+  const shake=shared?0:pose.shake;
+  const tilt=shared?0:pose.tilt;
+  mesh.visible=visible;
+  if(tile.status!=='solid'&&visible)movingTile=true;
+  mesh.userData.border.visible=supported&&tile.status==='warning';
   if(mesh.userData.border.visible){
     const seconds=Math.max(0,tile.deadline-time);
     mesh.userData.crack.scale.setScalar(1+.26*Math.max(0,1-seconds/4));
     const urgency=Math.max(0,Math.min(1,1-seconds/4));
     mesh.userData.crack.material.color.setRGB(.35+.6*urgency,.19+.45*urgency,.11+.12*urgency);
   }
-  mesh.userData.cliff.visible=pose.visible&&(!pose.supported||tile.status==='warning');
-  mesh.userData.crack.position.x=reducedMotion.matches?0:pose.shake;
-  mesh.userData.crack.rotation.z=reducedMotion.matches?0:pose.tilt;
-  mesh.userData.crack.visible=pose.supported&&tile.status==='warning';
-  mesh.position.set(tile.x,-.6-pose.depth,tile.z);
+  mesh.userData.cliff.visible=visible&&(!supported||tile.status==='warning');
+  mesh.userData.crack.position.x=reducedMotion.matches?0:shake;
+  mesh.userData.crack.rotation.z=reducedMotion.matches?0:tilt;
+  mesh.userData.crack.visible=supported&&tile.status==='warning';
+  mesh.position.set(tile.x,-.6-depth,tile.z);
   mesh.rotation.set(0,0,0);
-  if(!pose.supported){
+  if(!supported){
     mesh.userData.crack.visible=false;
     mesh.position.y-=.2;
     mesh.material=rock;
@@ -919,14 +947,14 @@ for(const mesh of tileMeshes.values()){
     mesh.rotation.z=pose.supported||reducedMotion.matches?0:pose.tilt*1.4;
     mesh.rotation.x=pose.supported||reducedMotion.matches?0:-pose.tilt*.45;
   }
-  if(pose.supported)mesh.userData.splashed=false;
-  else if(!pose.visible&&!mesh.userData.splashed){
+  if(supported)mesh.userData.splashed=false;
+  else if(!visible&&!mesh.userData.splashed){
     mesh.userData.splashed=true;
-    if(section&&section.tiles.length>1){
+    if(connected){
       const key=section.id+'@'+section.deadline;
       if(!splashedSections.has(key)){
         splashedSections.add(key);
-        if(clockSync.splash('section:'+key,section.deadline,time)){
+        if(clockSync.splash('section:'+key,section.deadline,time,1)){
           audio.play('splash');
           if(!reducedMotion.matches)effects.sectionBurst(section);
         }
@@ -959,13 +987,34 @@ if(arc.visible){
   arc.material.color.set(charge>=.7?'#ff5b2a':charge>=.35?'#ff8a2e':'#ffb84d');
 }
 // Only authoritative snapshots trigger the impact. A late join sets a baseline.
+// Rotor launches and pivot-surge blasts carry independent counters so telemetry
+// can still distinguish real bar contacts from the final-showdown surge.
 if((p.barSeq??0)!==g.userData.barSeq){
   if(g.userData.barSeq!==undefined&&p.barSeq>g.userData.barSeq&&state.elapsed-p.barTime<.42){
     audio.play('smash');
-    g.userData.impact=.38;
-    if(!reducedMotion.matches)effects.burst(p.x,p.z,.32,true);
+    g.userData.impact=.42;
+    if(!reducedMotion.matches){
+      effects.impact(p.x,p.z,p.launchX??0,p.launchZ??0,1);
+    }
+    if(p.id===room?.sessionId){
+      shake=Math.max(shake,.34);
+    }
   }
   g.userData.barSeq=p.barSeq??0;
+}
+if((p.pivotSeq??0)!==g.userData.pivotSeq){
+  if(g.userData.pivotSeq!==undefined&&p.pivotSeq>g.userData.pivotSeq&&state.elapsed-p.barTime<.42){
+    audio.play('surge');
+    g.userData.impact=.5;
+    if(!reducedMotion.matches){
+      effects.impact(p.x,p.z,p.launchX??0,p.launchZ??0,1.35);
+    }
+    if(p.id===room?.sessionId){
+      shake=Math.max(shake,.5);
+      momentText='PIVOT BLAST!';momentUntil=state.elapsed+.9;
+    }
+  }
+  g.userData.pivotSeq=p.pivotSeq??0;
 }
 g.userData.impact=Math.max(0,(g.userData.impact||0)-dt);
 if(p.shove&&p.shove.hit!==g.userData.hit){
@@ -973,13 +1022,13 @@ if(p.shove&&p.shove.hit!==g.userData.hit){
     g.userData.bump=.22;
     g.userData.hitX=p.shove.hitX??0;
     g.userData.hitZ=p.shove.hitZ??0;
-    g.userData.impact=Math.max(g.userData.impact||0,.3);
+    g.userData.impact=Math.max(g.userData.impact||0,.34);
     if(!reducedMotion.matches){
-      effects.burst(p.x-(p.shove.hitX||0)*.28,p.z-(p.shove.hitZ||0)*.28,.2,true);
+      effects.impact(p.x-(p.shove.hitX||0)*.28,p.z-(p.shove.hitZ||0)*.28,p.shove.hitX??0,p.shove.hitZ??0,1.1);
     }
     if(p.id===room?.sessionId){
       audio.play('bump');
-      shake=Math.max(shake,.3);
+      shake=Math.max(shake,.34);
     }
   }
   g.userData.hit=p.shove.hit;

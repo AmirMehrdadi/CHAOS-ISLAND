@@ -19,7 +19,10 @@ export function sectionPose(fracture,time,out={}){
   const warning=remaining>0;
   const progress=warning?Math.max(0,Math.min(1,1-remaining/total)):1;
   const impact=warning?0:-remaining;
-  const sink=warning?0:Math.min(1,impact/.45);
+  // Connected slabs stay visibly supported until the shared deadline, then
+  // take about a second to tilt, separate and sink. Authoritative support is
+  // removed at the deadline regardless of this longer presentation sequence.
+  const sink=warning?0:Math.min(1,Math.max(0,impact/1));
   const seed=(Math.imul((fracture.tiles?.length??1)*131+Math.round(fracture.x*17)+Math.round(fracture.z*29),2654435761)>>>0);
   const phase=(seed%1024)/1024*Math.PI*2;
   const direction=seed%2?1:-1;
@@ -96,9 +99,9 @@ export class ArenaClock {
   age(now,stamp){
     return this.best&&Number.isFinite(stamp)?Math.max(0,now+this.best.offset-stamp):0;
   }
-  splash(id,deadline,time){
-    if(time<deadline+.45||this.events.get(id)===deadline)return false;
+  splash(id,deadline,time,delay=.45){
+    if(time<deadline+delay||this.events.get(id)===deadline)return false;
     this.events.set(id,deadline);
-    return time-deadline<1;
+    return time-deadline<delay+.55;
   }
 }

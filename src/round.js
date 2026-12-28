@@ -10,6 +10,25 @@ export const ROUND=Object.freeze({
 // Four seconds before every window the renderer shows the amber warning pose.
 export const ROTOR=Object.freeze({period:12,duration:5,finalDelay:1.5,finalDuration:2});
 
+// Final-showdown rhythm. After each final rotor window, the center pivot
+// telegraphs a short radial surge. Leaving the center square for an outer
+// tile avoids it; the collision change is deterministic and shared by every
+// client through the same clock as the rotor.
+export const DUEL=Object.freeze({warning:1.5,duration:1});
+export function duelSurge(time){
+  const inactive={warning:false,active:false,remaining:0,progress:0,cycle:0};
+  if(time<ROUND.island+ROTOR.finalDelay||time>=ROUND.continuous)return inactive;
+  const cycle=(time-ROUND.island-ROTOR.finalDelay+ROUND.interval)%ROUND.interval;
+  const warningStart=ROTOR.finalDuration;
+  const activeStart=warningStart+DUEL.warning;
+  const active=cycle>=activeStart&&cycle<activeStart+DUEL.duration;
+  const warning=cycle>=warningStart&&cycle<activeStart;
+  if(!warning&&!active)return {...inactive,cycle};
+  const remaining=active?activeStart+DUEL.duration-cycle:activeStart-cycle;
+  const progress=active?(cycle-activeStart)/DUEL.duration:(cycle-warningStart)/DUEL.warning;
+  return {warning,active,remaining,progress,cycle};
+}
+
 export function rotorActive(time){
   if(time>=ROUND.continuous)return true;
   if(time>=ROUND.island){

@@ -1,5 +1,7 @@
 export const ROUND: Readonly<Record<"firstCrack"|"cape"|"opening"|"pressure"|"sudden"|"lastEvent"|"island"|"interval"|"warning"|"power"|"continuous"|"centerGone"|"timeout", number>>;
 export const ROTOR: Readonly<{period:number;duration:number;finalDelay:number;finalDuration:number}>;
+export const DUEL: Readonly<{warning:number;duration:number}>;
+export function duelSurge(t:number):{warning:boolean;active:boolean;remaining:number;progress:number;cycle:number};
 export function rotorActive(t:number):boolean;
 export function nextRotorStart(t:number):number;
 export function rotorWarning(t:number):boolean;

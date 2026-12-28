@@ -1,4 +1,4 @@
-import { BAR, ROUND, rotorActive, sweepOffset, sweepAngle } from '../src/round.js';
+import { BAR, DUEL, ROUND, duelSurge, rotorActive, sweepOffset, sweepAngle } from '../src/round.js';
 export const STEP = 1 / 20;
 export const SUDDEN_DEATH_START = ROUND.sudden;
 export const FINAL_ZONE_RADIUS = 2.2;
@@ -30,7 +30,7 @@ type Shove = {
 function freshShove():Shove {
   return {windup:0,cooldown:0,facing:0,guard:0,dx:0,dz:0,hit:0,attempts:0,hits:0,dodges:0,queued:false,hitX:0,hitZ:0,knock:0};
 }
-type Flight={barSource?:'rotor';barSeq?:number; launchX?:number; launchZ?:number; protectedUntil?:number; barFlight?:boolean; barTime?:number};
+type Flight={barSource?:'rotor'|'pivot';barSeq?:number; pivotSeq?:number; launchX?:number; launchZ?:number; protectedUntil?:number; barFlight?:boolean; barTime?:number; nearMissSeq?:number; nearMissGuard?:number; clutchSeq?:number;};
 export type Player = Flight & { shove:Shove; fallCause?:string; ack:number; reason:string; id:string; name:string; color:string; x:number; y:number; z:number; vy:number; angle:number; alive:boolean; connected:boolean; grounded:boolean; eliminatedAt:number; coyoteTime:number; jumpBuffer:number; coyoteJump:boolean; jumpSeq:number; bumpCooldown:number; bumpSeq:number; input:{x:number; z:number; jump:boolean}; ready:boolean };
 export type Tile = { id:string; x:number; z:number; status:'solid'|'warning'|'gone'; deadline:number; section?:string };
 export type Fracture = { id:string; x:number; z:number; tiles:string[]; deadline:number; start:number; radius:number };
@@ -99,10 +99,71 @@ export function movePlayer(p:Player,world:Surface,oldBridge:number,gust:number,d
       p.barTime=now;
       p.protectedUntil=now+BAR.guard;
     }
+    // The final pivot surge sweeps the whole center square, including a
+    // held-jump camper, onto an available outer tile. Leaving the square during
+    // the 1.5 s warning is the primary dodge; the assisted arc, deterministic
+    // target and guard make the launch steerable and fair. When no outer tile
+    // can hold a landing the center is the only refuge and the surge is inert.
+    const surge=duelSurge(now);
+    if(world.finalIslandCollapseStarted&&surge.active&&!p.barFlight&&
+       now>=(p.protectedUntil??0)&&Math.abs(p.x)<=1&&Math.abs(p.z)<=1){
+      // Only solid outer tiles are valid blast destinations. A warning tile is
+      // not presented as safe ground, and once no solid outer tile remains the
+      // surge stays silent rather than forcing an unavoidable move.
+      const outer=world.tiles.filter(tile=>tile.status==='solid'&&Math.hypot(tile.x,tile.z)>1.5&&
+        Math.hypot(tile.x,tile.z)<world.zone);
+      if(outer.length){
+        const id=p.id??'';
+        let hash=0;for(let i=0;i<id.length;i++)hash=(Math.imul(hash,31)+id.charCodeAt(i))>>>0;
+        outer.sort((a,b)=>{
+          const da=Math.abs(a.x-p.x)+Math.abs(a.z-p.z),db=Math.abs(b.x-p.x)+Math.abs(b.z-p.z);
+          if(Math.abs(da-db)>1e-9)return da-db;
+          const ia=(Math.round(a.x/2)*2+Math.round(a.z/2)+4)%4;
+          const ib=(Math.round(b.x/2)*2+Math.round(b.z/2)+4)%4;
+          return ((ia+hash)%4)-((ib+hash)%4)||a.id.localeCompare(b.id);
+        });
+        const target=outer[0];
+        const dx=target.x-p.x,dz=target.z-p.z;
+        const distance=Math.hypot(dx,dz);
+        // Horizontal reach of a 4.6 launch arc under the shared 20 Hz flight
+        // integration and 0.83 per-tick decay. Aim the assisted arc at the
+        // centre of the chosen outer tile; steering still bends the flight.
+        const travel=.25;
+        const speed=distance/travel;
+        p.launchX=dx/distance*speed;
+        p.launchZ=dz/distance*speed;
+        p.vy=4.6;
+        if(p.y<=0)p.y=p.vy*dt;
+        p.grounded=false;
+        p.coyoteTime=0;
+        p.barFlight=true;
+        p.pivotSeq=(p.pivotSeq??0)+1;
+        p.barSource='pivot';
+        p.barTime=now;
+        p.protectedUntil=now+DUEL.duration;
+      }
+    }
+    // A timed jump over the live bar is a near miss. This is a cosmetic
+    // authoritative counter, never a movement or scoring bonus.
+    if(world.rotating&&!p.barFlight&&!p.grounded&&now>=(p.protectedUntil??0)&&
+       now>=(p.nearMissGuard??0)&&p.y>=0&&p.y<1.8&&
+       Math.abs(along)<Math.min(BAR.halfLength,world.zone)&&Math.abs(across)<BAR.halfWidth+.38){
+      p.nearMissSeq=(p.nearMissSeq??0)+1;
+      p.nearMissGuard=now+.65;
+    }
     const deck=!world.finalIslandCollapseStarted&&Math.abs(p.x-world.bridge)<=1.45&&Math.abs(p.z)<=.65;
     const ground=Math.hypot(p.x,p.z)<=world.zone&&(deck||tiles.some(t=>t.status!=='gone'&&
       (!world.at||!t.deadline||t.deadline>world.at+1e-8)&&Math.abs(t.x-p.x)<=1&&Math.abs(t.z-p.z)<=1));
     if(ground&&previous>=0&&p.y<=0&&p.vy<=0){
+      if(!p.grounded){
+        const tileUnder=tiles.find(tile=>tile.status!=='gone'&&
+          (!world.at||!tile.deadline||tile.deadline>world.at+1e-8)&&
+          Math.abs(tile.x-p.x)<=1&&Math.abs(tile.z-p.z)<=1);
+        const margin=world.zone-Math.hypot(p.x,p.z);
+        if(p.barFlight||tileUnder?.status==='warning'||margin<.55){
+          p.clutchSeq=(p.clutchSeq??0)+1;
+        }
+      }
       p.y=0;p.vy=0;p.grounded=true;p.coyoteTime=.12;
     }else if(!ground){
       if(p.grounded)p.coyoteTime=.12;
@@ -163,8 +224,8 @@ export class Game {
     let suffix=2;
     const occupied=(value:string)=>[...this.players.values(),...this.departed].some(p=>p.name.toLowerCase()===value.toLowerCase());
     while(occupied(name))name=base+' · '+suffix++;
- const used=new Set([...this.players.values()].map(p=>p.color)); const color=COLORS.find(c=>!used.has(c))!; const i=COLORS.indexOf(color); const p:Player={shove:freshShove(),ack:0,reason:"",id,name,color,x:Math.cos(i*Math.PI/3)*3,y:0,z:Math.sin(i*Math.PI/3)*3,vy:0,angle:0,alive:true,connected:true,grounded:true,eliminatedAt:-1,coyoteTime:.12,jumpBuffer:0,coyoteJump:false,jumpSeq:0,bumpCooldown:0,bumpSeq:0,input:{x:0,z:0,jump:false},ready:false}; this.players.set(id,p); return p; }
-  begin() { const rematch=this.phase==="result"; this.standings=[];this.departed=[];this.hazard=null;this.nextEvent=ROUND.opening;this.sweep=this.bridge=0; this.resetTiles(); this.elapsed=0; this.zone=11; this.winner=''; this.resultReason=''; this.collapseClock=0; this.finalIslandOrder=[];this.finalIslandIndex=0;this.finalIslandNextWarning=ROUND.island;this.finalIslandCollapseStarted=false;this.finalIslandExhausted=false; let i=0; for(const p of this.players.values()) { p.x=Math.cos(i*Math.PI/3)*3;p.z=Math.sin(i*Math.PI/3)*3;p.y=0;p.vy=0;p.alive=true;p.grounded=true;p.barSource=undefined;p.barSeq=0;p.barFlight=false;p.launchX=p.launchZ=p.protectedUntil=p.barTime=0;p.fallCause='';p.ack=0;p.shove=freshShove();p.reason="";p.eliminatedAt=-1;p.coyoteTime=.12;p.jumpBuffer=0;p.coyoteJump=false;p.jumpSeq=0;p.bumpCooldown=0;p.bumpSeq=0;p.ready=false;p.input={x:0,z:0,jump:false};i++; } this.phase='countdown';this.countdown=rematch?2:3; }
+ const used=new Set([...this.players.values()].map(p=>p.color)); const color=COLORS.find(c=>!used.has(c))!; const i=COLORS.indexOf(color); const p:Player={shove:freshShove(),ack:0,reason:"",id,name,color,x:Math.cos(i*Math.PI/3)*3,y:0,z:Math.sin(i*Math.PI/3)*3,vy:0,angle:0,alive:true,connected:true,grounded:true,eliminatedAt:-1,coyoteTime:.12,jumpBuffer:0,coyoteJump:false,jumpSeq:0,bumpCooldown:0,bumpSeq:0,nearMissSeq:0,nearMissGuard:0,clutchSeq:0,pivotSeq:0,input:{x:0,z:0,jump:false},ready:false}; this.players.set(id,p); return p; }
+  begin() { const rematch=this.phase==="result"; this.standings=[];this.departed=[];this.hazard=null;this.nextEvent=ROUND.opening;this.sweep=this.bridge=0; this.resetTiles(); this.elapsed=0; this.zone=11; this.winner=''; this.resultReason=''; this.collapseClock=0; this.finalIslandOrder=[];this.finalIslandIndex=0;this.finalIslandNextWarning=ROUND.island;this.finalIslandCollapseStarted=false;this.finalIslandExhausted=false; let i=0; for(const p of this.players.values()) { p.x=Math.cos(i*Math.PI/3)*3;p.z=Math.sin(i*Math.PI/3)*3;p.y=0;p.vy=0;p.alive=true;p.grounded=true;p.barSource=undefined;p.barSeq=0;p.barFlight=false;p.launchX=p.launchZ=p.protectedUntil=p.barTime=0;p.fallCause='';p.ack=0;p.shove=freshShove();p.reason="";p.eliminatedAt=-1;p.coyoteTime=.12;p.jumpBuffer=0;p.coyoteJump=false;p.jumpSeq=0;p.bumpCooldown=0;p.bumpSeq=0;p.nearMissSeq=0;p.nearMissGuard=0;p.clutchSeq=0;p.pivotSeq=0;p.ready=false;p.input={x:0,z:0,jump:false};i++; } this.phase='countdown';this.countdown=rematch?2:3; }
   input(id:string, raw:unknown) { const p=this.players.get(id); if(!p||!raw||typeof raw!=='object') return; const v=raw as Record<string,unknown>; if(typeof v.x!=='number'||typeof v.z!=='number'||!Number.isFinite(v.x)||!Number.isFinite(v.z)||typeof v.jump!=='boolean') return; if(v.seq!==undefined){
       if(typeof v.seq!=='number'||!Number.isSafeInteger(v.seq)||v.seq<=p.ack)return;
       p.ack=v.seq;
@@ -281,7 +342,7 @@ export class Game {
     let falls=0;
     for(const p of this.players.values()) {if(!p.alive)continue;// Only carry grounded riders over holes. Solid ground takes precedence.
     movePlayer(p,this,oldBridge,gust,dt);
-    if(p.barFlight)p.fallCause='Swept off';
+    if(p.barFlight)p.fallCause=p.barSource==='pivot'?'Pivot surge':'Swept off';
     else if(p.grounded||p.vy>0)p.fallCause='';
     else if(p.y<0&&!p.fallCause)p.fallCause=Math.hypot(p.x,p.z)>this.zone?'Outside ring':'Fell through gap';
     if(p.y< -4){
@@ -525,7 +586,7 @@ export class Game {
       }
     }
   }
-  snapshot(){return {standings:this.standings,nextEvent:this.nextEvent,rotating:this.rotating,suddenDeath:this.suddenDeath,finalIslandCollapseStarted:this.finalIslandCollapseStarted,finalIslandIndex:this.finalIslandIndex,finalIslandExhausted:this.finalIslandExhausted,fractures:this.fractures,hazard:this.hazard,sweep:this.sweep,bridge:this.bridge,phase:this.phase,elapsed:this.elapsed,countdown:this.countdown,zone:this.zone,winner:this.winner,resultReason:this.resultReason,players:[...this.players.values()],tiles:this.tiles};}
+  snapshot(){return {standings:this.standings,nextEvent:this.nextEvent,rotating:this.rotating,suddenDeath:this.suddenDeath,duel:duelSurge(this.elapsed),finalIslandCollapseStarted:this.finalIslandCollapseStarted,finalIslandIndex:this.finalIslandIndex,finalIslandExhausted:this.finalIslandExhausted,fractures:this.fractures,hazard:this.hazard,sweep:this.sweep,bridge:this.bridge,phase:this.phase,elapsed:this.elapsed,countdown:this.countdown,zone:this.zone,winner:this.winner,resultReason:this.resultReason,players:[...this.players.values()],tiles:this.tiles};}
 }
 
 type RouteStart = Pick<Player,'x'|'y'|'z'|'vy'|'grounded'> & Flight & {coyoteTime?:number};

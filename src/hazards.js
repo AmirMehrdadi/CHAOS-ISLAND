@@ -1,4 +1,4 @@
-import { BAR, ROUND, ROTOR, nextRotorStart, rotorWarning, sweepOffset } from './round.js';
+import { BAR, ROUND, ROTOR, duelSurge, nextRotorStart, rotorWarning, sweepOffset } from './round.js';
 import { clipGround } from './presentation.js';
 import * as THREE from 'three';
 
@@ -32,6 +32,10 @@ export function hazardView(scene) {
     ring.material.opacity=.8-i*.18;
     return ring;
   });
+  // The final-showdown pivot surge telegraphs on the center square itself.
+  const surgeOuter=mesh(new THREE.RingGeometry(.78,1.02,48),'#ffcf5a');
+  const surgeInner=mesh(new THREE.RingGeometry(.18,.29,32),'#ffcf5a');
+  for(const ring of [surgeOuter,surgeInner]){ring.rotation.x=-Math.PI/2;ring.material.transparent=true;ring.material.depthWrite=false;}
   const wind=mesh(new THREE.BoxGeometry(1,.035,.06),'#edffff');
   const gusts=Array.from({length:12},()=>wind.clone());
   scene.add(...gusts);
@@ -42,6 +46,18 @@ export function hazardView(scene) {
     const playing=phase==='playing';
     const cycle=(elapsed-ROUND.island)%ROUND.interval;
     const duel=elapsed>=ROUND.island&&cycle<ROTOR.finalDelay;
+    const surgeAvailable=tiles.some(tile=>tile.status==='solid'&&Math.hypot(tile.x,tile.z)>1.5&&Math.hypot(tile.x,tile.z)<zone);
+    const surge=elapsed>=ROUND.island&&elapsed<ROUND.continuous&&surgeAvailable?duelSurge(elapsed):null;
+    const surgeOn=playing&&!!surge&&state.finalIslandCollapseStarted!==false&&(surge.warning||surge.active);
+    for(const [ring,radius] of [[surgeOuter,1],[surgeInner,.34]]){
+      ring.visible=surgeOn;
+      if(!ring.visible)continue;
+      ring.material.color.set(surge.active?'#ff5a3c':'#ffcf5a');
+      ring.material.opacity=(surge.active?.9:.62)+.2*Math.sin(elapsed*18);
+      ring.position.set(0,.15+(surge.active?.035:0),0);
+      const pulse=surge.active?1.06+.12*Math.sin(elapsed*26):.78+.12*Math.sin(elapsed*7);
+      ring.scale.setScalar(pulse/radius);
+    }
     const warm=rotorWarning(elapsed);
     const warmRemaining=warm?Math.max(1,Math.ceil(nextRotorStart(elapsed)-elapsed)):0;
     rotor.visible=playing&&(state.rotating||warm||duel);
@@ -121,6 +137,8 @@ export function hazardView(scene) {
       return text;
     }
     if(state.finalIslandCollapseStarted){
+      if(surge?.active)return 'PIVOT SURGE · LEAVE CENTER';
+      if(surge?.warning)return 'PIVOT SURGE · LEAVE CENTER IN '+Math.ceil(surge.remaining);
       if(elapsed>=ROUND.continuous)return 'POWER BAR · JUMP OR DODGE';
       if(elapsed>=ROUND.power)return 'POWER BAR IN '+Math.ceil(ROUND.continuous-elapsed);
       if(cycle<ROTOR.finalDelay)return 'LEAVE CRACKS · BAR IN '+Math.ceil(ROTOR.finalDelay-cycle);

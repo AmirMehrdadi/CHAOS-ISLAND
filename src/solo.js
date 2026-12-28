@@ -1,4 +1,4 @@
-import { BAR, ROUND, ROTOR, sweepOffset, sweepAngle } from './round.js';
+import { BAR, ROUND, ROTOR, duelSurge, sweepOffset, sweepAngle } from './round.js';
 import { escapePlan, leg, sweepActive } from '../server/game.ts';
 import { Game, STEP } from '../server/game.ts';
 
@@ -193,9 +193,11 @@ export function updateBots(game, bots, difficulty = 'Normal') {
     let x = 0, z = 0;
     const offsets = new Map();
     if (finalIsland && !danger) {
+      const surge = duelSurge(game.elapsed);
       const outer = game.tiles.filter(tile => tile.status === 'solid' &&
         game.isFinalPlatformTile(tile) && Math.hypot(tile.x, tile.z) > 1);
-      const chosen = index < outer.length ? outer[index] : null;
+      const forcedOuter = (surge.warning || surge.active) && outer.length > 0;
+      const chosen = (forcedOuter || index < outer.length) ? outer[index % Math.max(1, outer.length)] : null;
       if (chosen) {
         x = chosen.x * .84; z = chosen.z * .84;
         offsets.set(chosen.id, { x, z });

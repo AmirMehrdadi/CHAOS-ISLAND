@@ -229,7 +229,7 @@ export function createCollapseEffects(scene) {
     mesh.rotation.set(0,0,0);
     return mesh;
   }
-  function foamRing(x,z,scale=1,life=.75){
+  function foamRing(x,z,scale=1,life=.75,y=-1.78,color='#d6ffff'){
     if(rings.length>=MAX_RINGS){
       const oldest=rings.shift();
       scene.remove(oldest.mesh);
@@ -243,8 +243,9 @@ export function createCollapseEffects(scene) {
       mesh.rotation.x=-Math.PI/2;
     }
     mesh.visible=true;
-    mesh.position.set(x,-1.78,z);
+    mesh.position.set(x,y,z);
     mesh.scale.setScalar(scale);
+    mesh.material.color.set(color);
     mesh.material.opacity=.8;
     scene.add(mesh);
     rings.push({mesh,age:0,life,scale});
@@ -260,6 +261,31 @@ export function createCollapseEffects(scene) {
     }
     if(fragments.length>=MAX_FRAGMENTS)return;
     for(let i=0;i<5;i++){const mesh=take(!impact&&i<3?debrisGeo:dustGeo,!impact&&i<3?debrisMat:dustMat);const size=!impact&&i<3?.25+Math.random()*.25:.28+Math.random()*.28;mesh.scale.setScalar(size);mesh.position.set(x+(Math.random()-.5),impact?.12:-.1,z+(Math.random()-.5));scene.add(mesh);fragments.push({mesh,vx:(Math.random()-.5)*2,vy:1+Math.random()*2,vz:(Math.random()-.5)*2,life:impact?.35:1.2})}
+  }
+  // Directional impact burst for rotor launches, pivot blasts, shove hits and
+  // clutch landings. Shares the bounded fragment and ring pools with every
+  // other effect, and never changes authoritative physics.
+  function impact(x,z,dx=0,dz=0,power=1){
+    const hasDirection=Math.hypot(dx,dz)>.0001;
+    const base=hasDirection?Math.atan2(dz,dx):Math.random()*Math.PI*2;
+    foamRing(x,z,.42+.34*power,.34+.10*power,.14,'#ffe2a0');
+    const room=MAX_FRAGMENTS-fragments.length;
+    if(room<=0)return;
+    const count=Math.min(room,Math.max(4,Math.round(7*power)));
+    for(let i=0;i<count;i++){
+      const angle=base+(Math.random()-.5)*(hasDirection?1.65:Math.PI*2);
+      const speed=(1.3+Math.random()*2.5)*power;
+      const debris=i%2===0;
+      const mesh=take(debris?debrisGeo:dustGeo,debris?debrisMat:dustMat);
+      const size=(debris?.18+Math.random()*.22:.22+Math.random()*.25)*Math.min(1.4,.75+power*.35);
+      mesh.scale.setScalar(size);
+      mesh.position.set(x+(Math.random()-.5)*.22,debris?.14:.2,z+(Math.random()-.5)*.22);
+      scene.add(mesh);
+      fragments.push({
+        mesh,vx:Math.cos(angle)*speed,vy:.8+Math.random()*2.1*power,
+        vz:Math.sin(angle)*speed,life:debris?.55+Math.random()*.4:.34+Math.random()*.25
+      });
+    }
   }
   // A connected slab enters the lagoon as one event: expanding foam rings,
   // cliff debris and dust spread across the whole section footprint.
@@ -318,5 +344,5 @@ export function createCollapseEffects(scene) {
       ring.mesh.material.opacity=.8*(1-progress);
     }
   }
-  return {burst,sectionBurst,update};
+  return {burst,impact,sectionBurst,update};
 }
