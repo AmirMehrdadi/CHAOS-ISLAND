@@ -31,13 +31,27 @@ const touchInput=matchMedia('(pointer:coarse)');
 const root=document.querySelector('#game');
 let lastSweep=false;
 let lobbyDirty=true;
-root.innerHTML=`<div id="count" class="hidden"></div><div class="hud"><div id="danger" role="alert"></div><div class="top"><div><div class="brand">CHAOS<span> ISLAND</span></div><div class="eyebrow">LAST ONE STANDING</div></div><div class="stats"><span class="pill" id="duel"></span><output class="pill" hidden id="ping"></output><button class="pill sound" id="mute" aria-pressed="false">SOUND ON</button><div class="pill">SURVIVORS <b id="survivors">0</b></div><div class="pill">TIME <b id="clock">${formatClock(ROUND.centerGone)}</b></div></div></div><div class="bottom"><div><div class="status" id="phase" role="status" aria-atomic="true">FIND YOUR FRIENDS</div><b id="seconds" aria-hidden="true"></b><div class="hint">WASD / ARROWS to move · SPACE jump · E shove<br>Jump just after an edge to recover. At ${formatClock(ROUND.centerGone-ROUND.sudden)}, reach the center.</div></div><select aria-label="Watch survivor" id="watch" style="pointer-events:auto" class="pill hidden"></select><div class="pill" id="roomlabel">PRIVATE ROOM</div><button class="pill sound hidden" id="leave" type="button">LEAVE MATCH</button></div></div>
+root.innerHTML=`<div id="count" class="hidden"></div><div class="hud"><div id="danger" role="alert"></div><div class="top"><div><div class="brand">CHAOS<span> ISLAND</span></div><div class="eyebrow">LAST ONE STANDING</div></div><div class="stats"><span class="pill" id="duel"></span><output class="pill" hidden id="ping"></output><button class="pill sound" id="mute" aria-pressed="false">SOUND ON</button><div class="pill">SURVIVORS <b id="survivors">0</b></div><div class="pill">TIME <b id="clock">${formatClock(ROUND.centerGone)}</b></div></div></div><div class="bottom"><div class="status-row"><div class="status" id="phase" role="status" aria-atomic="true">FIND YOUR FRIENDS</div><b id="seconds" aria-hidden="true"></b><div class="hint">WASD / ARROWS to move · SPACE jump · E shove<br>Jump just after an edge to recover. At ${formatClock(ROUND.centerGone-ROUND.sudden)}, reach the center.</div></div><div class="action-row"><span id="spectate"></span><select aria-label="Watch survivor" id="watch" style="pointer-events:auto" class="pill hidden"></select><div class="pill" id="roomlabel">PRIVATE ROOM</div><button class="pill sound hidden" id="leave" type="button">LEAVE MATCH</button></div></div></div>
 <div class="panel" id="lobby">
 <div class="eyebrow">LAST ONE STANDING</div><h1>CHAOS<br><em>ISLAND</em></h1>
 <p>Move inside the ring. Jump the red bar. Leave cracked ground before it sinks.</p>
 <div class="actions">
 <input class="field" id="name" maxlength="16" placeholder="YOUR NAME" aria-label="Player name">
-<label class="eyebrow">Graphics <select id="quality" aria-label="Graphics quality"><option value="auto">Auto</option><option value="low">Low</option><option value="high">High</option></select></label>
+<div class="settings">
+<fieldset class="quality-field">
+<legend class="quality-label">Graphics</legend>
+<div class="segmented" role="radiogroup" aria-label="Graphics quality">
+<label class="segment"><input id="quality" type="radio" name="quality" value="auto" checked><span>Auto</span></label>
+<label class="segment"><input type="radio" name="quality" value="low"><span>Low</span></label>
+<label class="segment"><input type="radio" name="quality" value="high"><span>High</span></label>
+</div>
+</fieldset>
+<label class="motion-setting">
+<span class="motion-label">Reduce motion</span>
+<input id="lessMotion" type="checkbox" role="switch" aria-checked="false">
+<span class="motion-switch" aria-hidden="true"></span>
+</label>
+</div>
 <div id="modes"  class="actions"><button class="btn" id="chooseSolo">PLAY SOLO</button><small>Solo · Three rival bots</small><button class="btn secondary" id="quick">QUICK SOLO</button><button class="btn secondary" id="friends">PLAY WITH FRIENDS</button></div>
 <div class="actions hidden" id="soloMenu">
 <button type="button" class="btn secondary" id="guide">HOW TO PLAY</button>
@@ -63,11 +77,27 @@ root.setAttribute('aria-label','Chaos Island arena');
 const scene=new THREE.Scene();scene.background=new THREE.Color('#a9dcd3');scene.fog=new THREE.Fog('#a9dcd3',75,160);
 const camera=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,600);camera.position.set(0,20,27);camera.lookAt(innerWidth>=950?-8:0,0,0);
 let renderer=null,rendererError=null,graphicsNotice=null;const quality=new Quality(devicePixelRatio);
-$('#quality').onchange=e=>{
-  quality.set(e.target.value);
+const qualityInputs=[...document.querySelectorAll('input[name="quality"]')];
+const storedSetting=key=>{try{return localStorage.getItem(key)}catch{return null}};
+const setQuality=mode=>{
+  const input=qualityInputs.find(control=>control.value===mode)||qualityInputs[0];
+  if(!input)return;
+  for(const control of qualityInputs)if(control!==input&&control.id==='quality')control.removeAttribute('id');
+  input.id='quality';
+  input.checked=true;
+  quality.set(input.value);
   lobbyDirty=true;
   renderer?.setPixelRatio(quality.dpr);
 };
+for(const input of qualityInputs){
+  input.addEventListener('change',()=>{
+    if(!input.checked)return;
+    setQuality(input.value);
+    try{localStorage.setItem('chaosQuality',input.value)}catch{}
+  });
+}
+const savedQuality=storedSetting('chaosQuality');
+if(['auto','low','high'].includes(savedQuality))setQuality(savedQuality);
 function blockGraphics(message){
   if(!graphicsNotice){graphicsNotice=document.createElement('div');graphicsNotice.setAttribute('role','alert');graphicsNotice.style.cssText='position:fixed;inset:0 0 auto;z-index:1000;padding:16px;background:#351f24;color:#fff;text-align:center;font:600 14px/1.5 system-ui';document.body.append(graphicsNotice);}
   graphicsNotice.textContent=message;
@@ -311,7 +341,7 @@ follow.onclick=()=>{
   show('#follow',false);
   $('#watch').focus();
 };
-$('#watch').before(retry,follow);
+$('#spectate').append(retry,follow);
 state={...new Game().snapshot(),phase:'preview',code:'',host:''};
 room={sessionId:'preview'};
 renderState();
@@ -666,18 +696,20 @@ if(seconds.textContent!==phaseCue.slice(announcement.length))seconds.textContent
 
 }
 const systemMotion=matchMedia('(prefers-reduced-motion: reduce)');
-const motionSetting=document.createElement('label');
-motionSetting.className='motion-setting';
-motionSetting.innerHTML='<input id="lessMotion" type="checkbox"> Reduce motion';
-$('#quality').parentElement.after(motionSetting);
 const lessMotion=$('#lessMotion');
+const savedMotion=storedSetting('chaosMotion');
+if(savedMotion==='1'||savedMotion==='0')lessMotion.checked=savedMotion==='1';
 const reducedMotion={get matches(){return systemMotion.matches||lessMotion.checked}};
 const applyMotion=()=>{
   root.classList.toggle('calm',reducedMotion.matches);
+  lessMotion.setAttribute('aria-checked',String(lessMotion.checked));
   if(reducedMotion.matches)shake=0;
 };
 systemMotion.addEventListener('change',applyMotion);
-$('#lessMotion').onchange=applyMotion;
+lessMotion.addEventListener('change',()=>{
+  try{localStorage.setItem('chaosMotion',lessMotion.checked?'1':'0')}catch{}
+  applyMotion();
+});
 applyMotion();
 
 const keys={};let joy={x:0,y:0},jump=false,shove=false;

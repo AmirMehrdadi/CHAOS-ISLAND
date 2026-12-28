@@ -1,4 +1,4 @@
-import { BAR, ROUND, sweepOffset, sweepAngle } from '../src/round.js';
+import { BAR, ROUND, rotorActive, sweepOffset, sweepAngle } from '../src/round.js';
 export const STEP = 1 / 20;
 export const SUDDEN_DEATH_START = ROUND.sudden;
 export const FINAL_ZONE_RADIUS = 2.2;
@@ -463,10 +463,8 @@ function safe(game:Game,tile:Tile,time:number) {
   return tile.id!=='0,0'||time<ROUND.centerGone;
 }
 
-export function sweepActive(time:number,hazard:Game['hazard'],nextEvent:number){
-  if(time>=ROUND.continuous)return true;
-  if(time>=ROUND.island)return (time-ROUND.island)%ROUND.interval>=1.5 && (time-ROUND.island)%ROUND.interval<3.5;
-  return time>ROUND.pressure && (!hazard||time>=hazard.start+3) && time<nextEvent-1;
+export function sweepActive(time:number,_hazard?:Game['hazard'],_nextEvent?:number){
+  return rotorActive(time);
 }
 
 function exposed(game:Game,x:number,z:number,time:number){

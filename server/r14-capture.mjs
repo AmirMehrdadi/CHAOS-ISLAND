@@ -45,7 +45,7 @@ export async function follow(page,folder){
   await page.keyboard.press('e');
   await page.keyboard.press('Space');
   for(const [width,height,mode] of [[390,844,'low'],[844,390,'high'],[800,600,'auto'],[1280,800,'auto']]){
-    await page.selectOption('#quality',mode,{force:true});
+    await page.locator(`.segment input[value="${mode}"]`).check({force:true});
     await page.setViewportSize({width,height});
     await page.waitForTimeout(380);
     const sizing=await page.evaluate(()=>{

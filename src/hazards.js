@@ -1,4 +1,4 @@
-import { BAR, ROUND, sweepOffset } from './round.js';
+import { BAR, ROUND, ROTOR, nextRotorStart, rotorWarning, sweepOffset } from './round.js';
 import { clipGround } from './presentation.js';
 import * as THREE from 'three';
 
@@ -40,11 +40,11 @@ export function hazardView(scene) {
   return function draw(state,avatars) {
     const {elapsed,zone,hazard,tiles,phase}=state;
     const playing=phase==='playing';
-    const warm=elapsed>=ROUND.pressure-ROUND.warning&&elapsed<=ROUND.pressure;
-    const restart=hazard&&elapsed>=hazard.start+2&&elapsed<hazard.start+3&&state.nextEvent>elapsed+1;
     const cycle=(elapsed-ROUND.island)%ROUND.interval;
-    const duel=elapsed>=ROUND.island&&cycle<1.5;
-    rotor.visible=playing&&(state.rotating||warm||restart||duel);
+    const duel=elapsed>=ROUND.island&&cycle<ROTOR.finalDelay;
+    const warm=rotorWarning(elapsed);
+    const warmRemaining=warm?Math.max(1,Math.ceil(nextRotorStart(elapsed)-elapsed)):0;
+    rotor.visible=playing&&(state.rotating||warm||duel);
     rotor.material.color.set(state.rotating ? '#ea5038' : '#ffcc66');
     const offset=sweepOffset(elapsed);
     rotor.position.set(-Math.sin(state.sweep)*offset,.17,Math.cos(state.sweep)*offset);
@@ -101,23 +101,28 @@ export function hazardView(scene) {
     if(!hazard&&elapsed>=ROUND.cape&&elapsed<ROUND.cape+ROUND.warning&&tiles.some(t=>t.status==='warning'))
       return 'RIFT · CROSS OR JUMP IN '+Math.ceil(ROUND.cape+ROUND.warning-elapsed);
     const split=tiles.find(t=>t.status==='warning'&&Math.abs(t.x)===2&&Math.abs(t.z)<=2);
-    if(split&&elapsed<ROUND.sudden)return 'RIFT · JUMP OR CHANGE BANK IN '+Math.ceil(split.deadline-elapsed);
+    if(split&&elapsed<ROUND.sudden){
+      return 'RIFT · JUMP OR CHANGE BANK IN '+Math.ceil(split.deadline-elapsed)+(warm?' · BAR IN '+warmRemaining:'');
+    }
     if(!hazard&&elapsed<ROUND.opening)return 'GET CLEAR · NEXT HAZARD IN '+Math.ceil(ROUND.opening-elapsed);
-    if(restart)return 'RED BAR RETURNS IN '+Math.max(1,Math.ceil(hazard.start+3-elapsed));
-    if(warm && !state.rotating) return 'BAR STARTS IN '+Math.max(1,Math.ceil(ROUND.pressure-elapsed));
+    if(hazard){
+      const cue=hazard.kind==='wind' ? (hazard.direction>0?'WIND →':'← WIND') :
+        hazard.kind==='wave'?'TIDAL WAVE · LEAVE ORANGE TILES':
+        hazard.kind==='quake'?'GROUND QUAKE · LEAVE GOLD TILES':'FALLING ROCKS · LEAVE ORANGE TILES';
+      let text=remaining>0?cue+' · '+Math.ceil(remaining):hazard.kind==='wind'?cue+' · PUSH BACK':'SURVIVE THE COLLAPSE';
+      if(warm)text+=' · BAR IN '+warmRemaining;
+      else if(state.rotating)text+=' · DODGE BAR';
+      return text;
+    }
     if(state.finalIslandCollapseStarted){
       if(elapsed>=ROUND.continuous)return 'POWER BAR · JUMP OR DODGE';
       if(elapsed>=ROUND.power)return 'POWER BAR IN '+Math.ceil(ROUND.continuous-elapsed);
-      if(cycle<1.5)return 'LEAVE CRACKS · BAR IN '+Math.ceil(1.5-cycle);
+      if(cycle<ROTOR.finalDelay)return 'LEAVE CRACKS · BAR IN '+Math.ceil(ROTOR.finalDelay-cycle);
       return state.rotating?'JUMP THE RED BAR':'CRACKS SINK · MOVE TO GREEN';
     }
-    if(!hazard&&elapsed>=ROUND.sudden)return 'SUDDEN DEATH · REACH THE CENTER';
-    if(!hazard) return rotor.visible?'JUMP THE RED BAR':'SURVIVE THE COLLAPSE';
-    const cue=hazard.kind==='wind' ? (hazard.direction>0?'WIND →':'← WIND') :
-      hazard.kind==='wave'?'TIDAL WAVE · LEAVE ORANGE TILES':
-      hazard.kind==='quake'?'GROUND QUAKE · LEAVE GOLD TILES':'FALLING ROCKS · LEAVE ORANGE TILES';
-    if (remaining > 0) return cue+' · '+Math.ceil(remaining);
-    if (hazard.kind==='wind') return cue+' · PUSH BACK';
+    if(warm)return 'BAR STARTS IN '+warmRemaining;
+    if(state.rotating)return 'JUMP THE RED BAR';
+    if(elapsed>=ROUND.sudden)return 'SUDDEN DEATH · REACH THE CENTER';
     return 'SURVIVE THE COLLAPSE';
   };
 }

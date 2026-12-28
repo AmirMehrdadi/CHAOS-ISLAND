@@ -5,6 +5,37 @@ export const ROUND=Object.freeze({
   centerGone:island+4*interval+warning, timeout:island+30
 });
 
+// The midgame rotor follows one authoritative clock, independent from the
+// terrain event cycle so simultaneous hazards never suppress its window.
+// Four seconds before every window the renderer shows the amber warning pose.
+export const ROTOR=Object.freeze({period:12,duration:5,finalDelay:1.5,finalDuration:2});
+
+export function rotorActive(time){
+  if(time>=ROUND.continuous)return true;
+  if(time>=ROUND.island){
+    const cycle=(time-ROUND.island)%ROUND.interval;
+    return cycle>=ROTOR.finalDelay&&cycle<ROTOR.finalDelay+ROTOR.finalDuration;
+  }
+  if(time<ROUND.pressure)return false;
+  return (time-ROUND.pressure)%ROTOR.period<ROTOR.duration;
+}
+
+export function nextRotorStart(time){
+  if(time>=ROUND.island)return time;
+  if(time<ROUND.pressure)return ROUND.pressure;
+  const cycleStart=ROUND.pressure+Math.floor((time-ROUND.pressure)/ROTOR.period)*ROTOR.period;
+  if(time<cycleStart+ROTOR.duration)return time;
+  const next=cycleStart+ROTOR.period;
+  return next<ROUND.island?next:Number.POSITIVE_INFINITY;
+}
+
+export function rotorWarning(time){
+  if(time>=ROUND.island||rotorActive(time))return false;
+  if(time<ROUND.pressure)return time>=ROUND.pressure-ROUND.warning;
+  const next=nextRotorStart(time);
+  return Number.isFinite(next)&&next-time<=ROUND.warning+1e-9;
+}
+
 export function arenaAspect(width,height){
   return width/Math.max(1,height);
 }
